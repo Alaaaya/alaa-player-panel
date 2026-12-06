@@ -371,16 +371,12 @@ function confirmDeleteDevice(d) {
     dialog(`<h2 dir="auto">${quickText('حذف الجهاز؟','Delete this device?')}</h2>
       <p class="muted" dir="auto">${quickText('رح ينحذف الجهاز وبيانات اشتراكه نهائياً. أي اشتراك مرتبط بجهاز تاني بيبقى محفوظ. إعادة الربط بتحتاج تسجيل الجهاز من جديد.','The device and its subscription details will be permanently deleted. Subscriptions linked to another device are kept. Reconnecting requires registering the TV again.')}</p>
       <p class="del-target"><b dir="auto" class="del-name"></b> <span class="mono del-code" dir="ltr"></span></p>
-      <form id="del-form"><label>${quickText('اكتب كود الجهاز للتأكيد','Type the device code to confirm')}<input name="c" dir="ltr" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <div class="row end"><button type="button" class="btn ghost" data-close>${t('cancel')}</button><button class="btn danger" disabled>${t('delete')}</button></div></form>`, (w, close) => {
+      <div class="row end" id="del-form"><button type="button" class="btn ghost" data-close>${t('cancel')}</button><button type="button" class="btn danger" data-confirm>${t('delete')}</button></div>`, (w, close) => {
       w.querySelector('.del-name').textContent = name; w.querySelector('.del-code').textContent = d.device_code;
-      const f = w.querySelector('#del-form'), ok = f.querySelector('.danger'), input = f.elements.c;
-      const matches = () => input.value.trim() === d.device_code;
-      input.oninput = () => { ok.disabled = !matches(); };
-      f.onsubmit = e => { e.preventDefault(); if (!matches()) return; finish(true); close(); };
+      w.querySelector('[data-confirm]').onclick = () => { finish(true); close(); };
       w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) finish(false); });
       w.addEventListener('keydown', e => { if (e.key === 'Escape') { finish(false); close(); } });
-      input.focus();
+      w.querySelector('[data-close]').focus();
     });
   });
 }
