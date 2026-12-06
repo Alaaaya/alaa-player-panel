@@ -166,7 +166,7 @@ const emptyArt = `<svg class="art" viewBox="0 0 200 150" aria-hidden="true">
   <rect x="70" y="124" width="10" height="10" rx="2" class="leg"/><rect x="120" y="124" width="10" height="10" rx="2" class="leg"/></svg>`;
 
 function devRow(d, i) {
-  return `<a class="dev rise" style="--d:${Math.min(i, 14) * 45}ms" href="#/d/${d.id}">
+  return `<div class="dev-wrap rise" style="--d:${Math.min(i, 14) * 45}ms"><a class="dev" href="#/d/${d.id}">
     <span class="dev-glow"></span>
     <span class="dev-ico st-${d.st}">${esc((d.customer || d.device_code).trim().charAt(0).toUpperCase())}</span>
     <div class="dev-main">
@@ -177,7 +177,7 @@ function devRow(d, i) {
       ${badge(d.st)}
       <span class="muted sm">${d.expires_at ? '⏳ ' + fmtDate(d.expires_at) : t('noExpiry')}</span>
       <span class="muted sm">◉ ${ago(d.last_seen)} · ▤ ${d.playlists?.[0]?.count ?? 0}</span>
-    </div></a>`;
+    </div></a><button type="button" class="dev-trash" data-delete-device="${d.id}" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}" title="${t('delete')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>`;
 }
 function renderList() {
   const q = state.q.toLowerCase();
@@ -186,6 +186,7 @@ function renderList() {
   $('#listbox').innerHTML = list.length ? list.map(devRow).join('')
     : `<div class="empty rise">${emptyArt}<h3>${t(state.ds.length ? 'noMatch' : 'empty')}</h3><p class="muted">${t(state.ds.length ? 'noMatchSub' : 'emptySub')}</p></div>`;
   app.querySelectorAll('[data-f]').forEach((b) => b.classList.toggle('on', b.dataset.f === state.filter));
+  bindDeviceDeletes();
 }
 /* ---------- Reseller Pro dashboard ---------- */
 function areaChart(vals, labels) {
@@ -363,21 +364,38 @@ function addDeviceDialog() {
   });
 }
 
+function confirmDeleteDevice(d) {
+  const name = d.customer || d.model || '—';
+  return new Promise(resolve => {
+    let done = false; const finish = v => { if (!done) { done = true; resolve(v); } };
+    dialog(`<h2 dir="auto">${quickText('حذف الجهاز؟','Delete this device?')}</h2>
+      <p class="muted" dir="auto">${quickText('رح ينحذف الجهاز وبيانات اشتراكه نهائياً. أي اشتراك مرتبط بجهاز تاني بيبقى محفوظ. إعادة الربط بتحتاج تسجيل الجهاز من جديد.','The device and its subscription details will be permanently deleted. Subscriptions linked to another device are kept. Reconnecting requires registering the TV again.')}</p>
+      <p class="del-target"><b dir="auto" class="del-name"></b> <span class="mono del-code" dir="ltr"></span></p>
+      <form id="del-form"><label>${quickText('اكتب كود الجهاز للتأكيد','Type the device code to confirm')}<input name="c" dir="ltr" class="mono" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+      <div class="row end"><button type="button" class="btn ghost" data-close>${t('cancel')}</button><button class="btn danger" disabled>${t('delete')}</button></div></form>`, (w, close) => {
+      w.querySelector('.del-name').textContent = name; w.querySelector('.del-code').textContent = d.device_code;
+      const f = w.querySelector('#del-form'), ok = f.querySelector('.danger'), input = f.elements.c;
+      const matches = () => input.value.trim() === d.device_code;
+      input.oninput = () => { ok.disabled = !matches(); };
+      f.onsubmit = e => { e.preventDefault(); if (!matches()) return; finish(true); close(); };
+      w.addEventListener('click', e => { if (e.target === w || e.target.closest('[data-close]')) finish(false); });
+      w.addEventListener('keydown', e => { if (e.key === 'Escape') { finish(false); close(); } });
+      input.focus();
+    });
+  });
+}
+
 async function deleteDevice(d, button) {
-  const warning = quickText(
-    `حذف الجهاز ${d.device_code}؟ رح ينحذف الجهاز وبيانات اشتراكه نهائياً. أي اشتراك مرتبط بجهاز تاني بيبقى محفوظ. إعادة الربط بتحتاج تسجيل الجهاز من جديد.`,
-    `Delete device ${d.device_code}? The device and its subscription details will be permanently deleted. Subscriptions linked to another device will be kept. Reconnecting requires registering the TV again.`
-  );
-  if (!confirm(warning)) return;
+  if (!(await confirmDeleteDevice(d))) return;
   if (button) button.disabled = true;
   try {
     const { data, error } = await sb.rpc('admin_delete_device', { p_device_id: d.id });
     if (error || data?.status !== 'deleted') return toast(t('delFailed'), true);
     toast(t('deleted'));
     if (location.hash.startsWith('#/d/')) location.hash = '#/';
-    else await route();
+    else { await loadDevices(); await route(); }
   } catch { toast(t('delFailed'), true); }
-  finally { if (button) button.disabled = false; }
+  finally { if (button?.isConnected) button.disabled = false; }
 }
 
 /* ---------- device detail ---------- */
@@ -660,7 +678,8 @@ const quickText = (ar, en) => getLang() === 'ar' ? ar : en;
 let quickRefreshTimer;
 function bindDeviceDeletes() {
   app.querySelectorAll('[data-delete-device]').forEach(button => {
-    button.onclick = () => {
+    button.onclick = e => {
+      e.preventDefault(); e.stopPropagation();
       const d = state.devices.find(d => d.id === button.dataset.deleteDevice);
       if (d) deleteDevice(d, button);
     };
@@ -676,7 +695,7 @@ function renderQuick() {
     <section class="card quick-card"><form id="lookup"><label for="quick-code">${quickText('الكود اللي ظاهر على التلفزيون','Code shown on your TV')}</label><div class="row"><input id="quick-code" name="code" dir="ltr" class="mono" placeholder="A1B2C3D4E5F6" maxlength="64" autocomplete="off" required><button class="btn primary">${quickText('فتح الجهاز','Open device')}</button></div><p class="muted sm">${quickText('شغّل التطبيق أولاً. الأجهزة الجديدة تظهر باسم universe.','Open the app first. New app devices are labeled universe.')}</p><p id="quick-error" class="err" role="alert"></p></form><div id="quick-sub"></div></section>
     </details><div id="pending-editor"></div>
     <div class="quick-bottom"><a href="#/devices">${quickText('إدارة الأجهزة القديمة والتفاصيل','Existing devices and advanced details')}</a><a href="#/settings">${t('settings')}</a></div>
-    <section class="quick-recent"><h2>${t('recent')}</h2>${state.devices.slice(0,3).map(d => `<article class="quick-device-card"><button type="button" class="quick-device" data-quick="${esc(d.device_code)}"><span class="mono">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span><span class="muted">${esc(d.customer || d.model || '')}</span>${badge(status(d))}</button><a class="btn ghost category-open-device" href="#/d/${d.id}">${quickText('إخفاء الفئات','Hide categories')}</a></article>`).join('')}</section>
+    <section class="quick-recent"><h2>${t('recent')}</h2>${state.devices.slice(0,3).map(d => `<article class="quick-device-card"><button type="button" class="quick-device" data-quick="${esc(d.device_code)}"><span class="mono">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span><span class="muted">${esc(d.customer || d.model || '')}</span>${badge(status(d))}</button><a class="btn ghost category-open-device" href="#/d/${d.id}">${quickText('إخفاء الفئات','Hide categories')}</a><button type="button" class="btn danger ghost delete-device" data-delete-device="${d.id}" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}">${t('delete')}</button></article>`).join('')}</section>
   `);
   polishQuickText();
   bindDeviceDeletes();
