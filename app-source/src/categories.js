@@ -10,18 +10,18 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
   const prior = document.activeElement;
   const wrap = document.createElement('div'); wrap.className='category-scrim';
   wrap.innerHTML=`<section class="category-dialog" role="dialog" aria-modal="true" aria-labelledby="category-title" dir="ltr">
-    <div class="category-header"><div><h2 id="category-title">${tr('إخفاء الفئات','Hide categories')}</h2><p class="category-device" dir="auto"><bdi>${esc(device.customer||device.model||'TV')}</bdi> <bdi>${esc(device.device_code)}</bdi></p></div><button class="category-close" aria-label="${tr('إغلاق','Close')}">×</button></div>
+    <div class="category-header"><button type="button" class="category-order-back" hidden aria-label="${tr('رجوع للفئات','Back to categories')}">‹</button><div><h2 id="category-title">${tr('إخفاء الفئات','Hide categories')}</h2><p class="category-device" dir="auto"><bdi>${esc(device.customer||device.model||'TV')}</bdi> <bdi>${esc(device.device_code)}</bdi></p></div><button class="category-close" aria-label="${tr('إغلاق','Close')}">×</button></div>
     ${import.meta.env.MODE==='e2e'?'<p class="category-preview" dir="auto">معاينة ببيانات تجريبية · ليست فئات اشتراك حقيقي</p>':''}
     <p class="category-help" dir="auto">${tr('اضغط العين لإخفاء الفئة أو إظهارها. الحفظ تلقائي لهالجهاز بس.','Tap the eye to hide or show a category. Changes save automatically for this TV only.')}</p>
     <div class="category-playlists" ${playlists.length<2?'hidden':''}><label for="category-playlist">${tr('الاشتراك','Playlist')}</label><select id="category-playlist" aria-label="${tr('الاشتراك','Playlist')}">${playlists.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
     <div class="category-tabs" role="tablist" aria-label="${tr('نوع المحتوى','Media type')}">${[['live','مباشر','Live'],['vod','أفلام','Movies'],['series','مسلسلات','Series']].map(([type,ar,en],i)=>`<button id="category-tab-${type}" role="tab" aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="category-panel" data-media="${type}">${tr(ar,en)}</button>`).join('')}</div>
     <label class="category-search"><span class="sr-only">${tr('بحث بالفئات','Search categories')}</span><input type="search" placeholder="${tr('ابحث عن فئة…','Search categories…')}" autocomplete="off"></label>
-    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-order"><label class="category-order-switch"><input type="checkbox" class="category-order-toggle"><span>${tr('ترتيب مخصص للفئات','Custom category order')}</span></label><p class="category-order-help" dir="auto">${tr('مطفي = الترتيب الأصلي من السيرفر. اختر مجموعات بالترتيب اللي بدك (بالضغط)، أو حرّك الفئات يدوياً. الترتيب اليدوي المحفوظ بيتعطّل لما تطفي الخيار.','Off = original server order. Tap groups in the order you want, or move categories by hand. Saved manual order is ignored while this is off.')}</p><div class="category-selected" hidden></div><div class="category-groups" role="group" aria-label="${tr('مجموعات','Groups')}" hidden></div></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status" dir="auto"></div><div class="category-list"></div></div>
+    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-open-order">${tr('ترتيب','Order')}</button><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status" dir="auto"></div><div class="category-order" hidden><label class="category-order-switch"><input type="checkbox" class="category-order-toggle"><span>${tr('ترتيب مخصص للفئات','Custom category order')}</span></label><p class="category-order-help" dir="auto">${tr('اختار مجموعات للأعلى أو حرّك الفئات بالأسهم. إطفاء الخيار بيرجّع ترتيب السيرفر.','Pick groups to put first, or move categories with the arrows. Switch off to restore server order.')}</p><details class="category-group-tools"><summary>${tr('مجموعات الفئات','Category groups')}</summary><div class="category-selected" hidden></div><div class="category-groups" role="group" aria-label="${tr('مجموعات','Groups')}" hidden></div></details></div><div class="category-list"></div></div>
     <p class="category-feedback" role="status" aria-live="polite" dir="auto"></p>
     </section>`;
   document.body.append(wrap); const previousOverflow=document.body.style.overflow; document.body.style.overflow='hidden';
   const $=s=>wrap.querySelector(s), list=$('.category-list'), notice=$('.category-notice'), search=$('input[type=search]');
-  let showAllGroups=false;const orders=new Map(),drafts=new Map(),orderBusy=new Set();
+  let ordering=false,showAllGroups=false;const viewScroll=new Map();const orders=new Map(),drafts=new Map(),orderBusy=new Set();
   let filter='all',media='live', playlist=playlists[0]?.id, generation=0, closed=false, data=[], loading=false;
   const cache=new Map(), nodes=new Map();
   const model=createCategoryModel(async args=> {
@@ -56,6 +56,21 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     if(reload){cache.delete(JSON.stringify([pid,type]));load();return;}
     draw();
   }
+  function setOrdering(next){
+    const panel=$('.category-panel'),key=scopeKey();
+    viewScroll.set(JSON.stringify([key,ordering]),panel.scrollTop);
+    ordering=next;
+    $('.category-order').hidden=!next;
+    $('.category-order-back').hidden=!next;
+    $('.category-open-order').hidden=next;
+    $('#category-title').textContent=next?tr('ترتيب الفئات','Category order'):tr('إخفاء الفئات','Hide categories');
+    $('.category-help').hidden=next;
+    draw();
+    panel.scrollTop=viewScroll.get(JSON.stringify([key,next]))||0;
+    (next?$('.category-order-back'):$('.category-open-order')).focus({preventScroll:true});
+  }
+  $('.category-open-order').onclick=()=>setOrdering(true);
+  $('.category-order-back').onclick=()=>setOrdering(false);
   const draftOf=()=>drafts.get(scopeKey())||[];
   const modeBase=o=>o.enabled&&o.mode==='groups'?o.prefixes:[];
   const setPrefixes=pf=>saveOrder({enabled:true,mode:'groups',prefixes:pf.slice(0,128),ids:[]});
@@ -113,7 +128,7 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
   $('.category-close').onclick=close;
   wrap.onclick=e=>{if(e.target===wrap)close();};
   wrap.onkeydown=e=>{
-    if(e.key==='Escape'){e.preventDefault();close();}
+    if(e.key==='Escape'){e.preventDefault();if(ordering)setOrdering(false);else close();}
     if(e.key==='Tab'){
       const focusables=[...wrap.querySelectorAll('button,input,select,[tabindex="0"]')].filter(el=>!el.closest('[hidden]') && el.offsetParent!==null && el.tabIndex>=0);
       const first=focusables[0],last=focusables.at(-1);
@@ -126,10 +141,10 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     const rows=data.map(c=>model.get(playlist,media,c.id)).filter(Boolean);
     const hidden=rows.filter(c=>c.hidden).map(c=>c.id),ord=curOrder(),q=search.value.trim().toLocaleLowerCase();
     const sorted=(ord.enabled?effectiveOrder(rows,ord).filter(r=>r.name.toLocaleLowerCase().includes(q)):rows.filter(r=>r.name.toLocaleLowerCase().includes(q))).filter(r=>filter==='all'||(filter==='hidden')===r.hidden);
-    drawGroups(rows);
+    if(ordering)drawGroups(rows);
     const bulk=model.isBulk(playlist,media);
     wrap.querySelectorAll('.category-chip').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
-    const sa=$('.category-showall');sa.hidden=loading||!hidden.length;sa.disabled=bulk;sa.setAttribute('aria-busy',String(bulk));
+    const sa=$('.category-showall');sa.hidden=!ordering||loading||!hidden.length;sa.disabled=bulk;sa.setAttribute('aria-busy',String(bulk));
     const sm=$('.category-summary');sm.textContent='';
     if(!loading){const mk=(n,l)=>{const s=document.createElement('span');const b=document.createElement('bdi');b.className='category-count';b.textContent=String(n);const t=document.createElement('span');t.className='category-label';t.textContent=l;s.append(t,b);return s;};const hs=mk(hidden.length,tr('مخفية','hidden'));const hb=document.createElement('button');hb.type='button';hb.className='category-hidden-link';hb.dataset.filter='hidden';hb.append(...hs.childNodes);hb.onclick=()=>{filter='hidden';draw();};sm.append(mk(rows.length-hidden.length,tr('ظاهرة','visible')),Object.assign(document.createElement('span'),{className:'category-sep',textContent:'·'}),hb);}
     const keep=new Set();
@@ -160,9 +175,9 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
         }
         node.append(name,mv,btn);nodes.set(key,node);
       }
-      node.dataset.id=row.id;{const mvs=node.querySelector('.category-move');mvs.hidden=!ord.enabled;const ob=orderBusy.has(scopeKey()),bs=mvs.querySelectorAll('button'),pos=sorted.indexOf(row);bs[0].disabled=ob||pos===0;bs[1].disabled=ob||pos===sorted.length-1;}
+      node.dataset.id=row.id;{const mvs=node.querySelector('.category-move');mvs.hidden=!ordering;const ob=orderBusy.has(scopeKey()),bs=mvs.querySelectorAll('button'),pos=sorted.indexOf(row);bs[0].disabled=ob||pos===0;bs[1].disabled=ob||pos===sorted.length-1;}
       node.classList.toggle('is-hidden',row.hidden);node.classList.toggle('is-saving',row.saving);
-      const btn=node.querySelector('.category-eye');btn.setAttribute('aria-label',`${row.hidden?tr('إظهار','Show'):tr('إخفاء','Hide')} ${row.name}`);btn.setAttribute('aria-pressed',String(row.hidden));btn.setAttribute('aria-disabled',String(row.saving));btn.setAttribute('aria-busy',String(row.saving));
+      const btn=node.querySelector('.category-eye');btn.hidden=ordering;btn.setAttribute('aria-label',`${row.hidden?tr('إظهار','Show'):tr('إخفاء','Hide')} ${row.name}`);btn.setAttribute('aria-pressed',String(row.hidden));btn.setAttribute('aria-disabled',String(row.saving));btn.setAttribute('aria-busy',String(row.saving));
       btn.innerHTML=row.saving?'<span class="category-spinner" aria-hidden="true"></span>':eye(row.hidden);
       list.append(node);
     }

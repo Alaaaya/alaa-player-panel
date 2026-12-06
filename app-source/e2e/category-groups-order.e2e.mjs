@@ -15,7 +15,7 @@ await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error
 const browser=await chromium.launch({executablePath:'/opt/hako/bin/google-chrome',args:['--no-sandbox']});
 const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',hasTouch:true,serviceWorkers:'block'});
 const session={access_token:'fixture',refresh_token:'fixture',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'u-1',email:'fixture@example.invalid',aud:'authenticated'}};
-await ctx.addInitScript(s=>{localStorage.setItem('lang','ar');localStorage.setItem('theme','classic');localStorage.setItem('sb-mock-backend-auth-token',JSON.stringify(s));},session);
+await ctx.addInitScript(s=>{localStorage.setItem('lang','ar');localStorage.setItem('theme','thalj');localStorage.setItem('sb-mock-backend-auth-token',JSON.stringify(s));},session);
 const dev={id:'00000000-0000-0000-0000-000000000001',device_code:'A1B2C3D4E5F6',model:'Fixture TV',customer:'تلفزيون تجريبي',active:true,app_type:'universe',created_at:'2026-01-01T00:00:00Z',playlists:[{count:2}]};
 const dev2={...dev,id:'00000000-0000-0000-0000-000000000004',device_code:'B2C3D4E5F6A7',customer:'غرفة ثانية'};
 let devices=[dev,dev2],deleteFailure=false;
@@ -37,6 +37,7 @@ await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.hostn
 await ctx.route('https://mock-backend.test/**',async route=>{
  const req=route.request(),u=new URL(req.url());if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}});
  if(u.pathname.includes('/admins'))return ok(route,{user_id:'u-1'});
+ if(u.pathname.endsWith('/devices')&&req.method()==='PATCH'){const b=req.postDataJSON();const id=u.searchParams.get('id')?.replace(/^eq\./,'');writes.push({kind:'device-name',id,body:b});const d=devices.find(d=>d.id===id);if(d)Object.assign(d,b);return ok(route,d?[{id}]:[]);}
  if(u.pathname.endsWith('/devices')){const id=u.searchParams.get('id')?.replace(/^eq\./,'');return ok(route,id?devices.find(d=>d.id===id)??null:devices);}
  if(u.pathname.endsWith('/admin_delete_device')){const b=req.postDataJSON();writes.push({kind:'delete',...b});if(deleteFailure)return ok(route,{message:'fixture delete failure'},500);devices=devices.filter(d=>d.id!==b.p_device_id);return ok(route,{status:'deleted'});}
  if(u.pathname.endsWith('/playlists'))return ok(route,playlists);
@@ -71,9 +72,9 @@ const page=await ctx.newPage(),errors=[];page.setDefaultTimeout(3000);console.lo
 const checks=[],failures=[];
 async function scenario(name,fn){if(process.env.FILTER&&!name.includes(process.env.FILTER))return;console.log('RUN '+name);try{await fn();checks.push(name);console.log('PASS '+name);}catch(e){const msg=name+': '+e.message;failures.push(msg);console.error('FAIL '+msg);await page.screenshot({path:dir+'/failure-'+name.replace(/[^a-z0-9]+/gi,'-')+'.png'}).catch(()=>{});}}
 let nonce=0;
-async function open(){await page.goto('http://localhost:'+port+'/admin/?test='+ ++nonce+'#/d/'+dev.id);await page.locator('#device-advanced summary').waitFor();await page.locator('#device-advanced summary').click();await page.locator('#hide-categories').click();await page.locator('.category-row').first().waitFor({timeout:5000});}
+async function open(ordering=true){await page.goto('http://localhost:'+port+'/admin/?test='+ ++nonce+'#/d/'+dev.id);await page.locator('#device-advanced summary').waitFor();await page.locator('#device-advanced summary').click();await page.locator('#hide-categories').click();await page.locator('.category-row').first().waitFor({timeout:5000});if(ordering){await page.locator('.category-open-order').click();await page.locator('.category-group-tools summary').click();}}
 
-async function fresh(){devices=[dev,dev2];deleteFailure=false;orders=new Map();leaves=new Map();writes=[];requests=[];saveMode='ok';failLeaf='';opaque=false;hold=null;await open();}
+async function fresh(ordering=true){devices=[dev,dev2];deleteFailure=false;orders=new Map();leaves=new Map();writes=[];requests=[];saveMode='ok';failLeaf='';opaque=false;hold=null;await open(ordering);}
 const names=()=>page.locator('.category-name').allTextContents();
 const rows=()=>page.locator('.category-row').evaluateAll(els=>els.map(e=>e.dataset.id));
 const group=p=>page.locator('.category-group[aria-label="'+p+'"]');
@@ -91,7 +92,7 @@ const original=['9','007','8','11','2','4','6'];
 try{
  await scenario('group detection singleton and AR ART boundaries',async()=>{await fresh();for(const p of ['AL','AR','ART','DE'])assert.equal(await group(p).count(),1,p);assert.equal(await group('AL').locator('.category-group-name small').textContent(),'1');assert.equal(await group('AR').locator('.category-group-name small').textContent(),'2');assert.equal(await group('ART').locator('.category-group-name small').textContent(),'1');assert.deepEqual(await rows(),original);});
  await scenario('pipe-delimited 4K 8K UK and AL AR DE groups detected',async()=>{groupsOverride=[...groups,{id:'21',name:'4K| Sport'},{id:'22',name:'8K| News'},{id:'23',name:'UK| PRIME'}];try{await fresh();for(const p of ['4K','8K','UK','AL','AR','DE'])assert.equal(await group(p).count(),1,p);}finally{groupsOverride=null;}});
- await scenario('mobile desktop RTL focus and overflow',async()=>{await fresh();assert.equal(await page.locator('.category-order-help').getAttribute('dir'),'auto');assert.equal(await page.locator('.category-order-help').evaluate(e=>getComputedStyle(e).direction),'rtl');await top('AR').focus();assert.equal(await top('AR').evaluate(e=>document.activeElement===e),true);await page.screenshot({path:dir+'/mobile-ar-390.png'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.equal(await page.locator('.category-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true);await page.setViewportSize({width:1440,height:900});await page.screenshot({path:dir+'/desktop-ar-1440.png'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.setViewportSize({width:390,height:844});});
+ await scenario('mobile desktop RTL focus and overflow',async()=>{await fresh();assert.equal(await page.locator('.category-order-help').first().getAttribute('dir'),'auto');assert.equal(await page.locator('.category-order-help').first().evaluate(e=>getComputedStyle(e).direction),'rtl');await top('AR').focus();assert.equal(await top('AR').evaluate(e=>document.activeElement===e),true);await page.screenshot({path:dir+'/mobile-ar-390.png'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.equal(await page.locator('.category-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true);await page.setViewportSize({width:1440,height:900});await page.screenshot({path:dir+'/desktop-ar-1440.png'});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.setViewportSize({width:390,height:844});});
  await scenario('group hide show leaf versions generation scopes',async()=>{await fresh();page.once('dialog',d=>d.accept());await hide('AR').click();await page.waitForFunction(()=>document.querySelector('.category-feedback')?.textContent.includes('تم حفظ'));let w=writes.filter(x=>x.kind==='hidden');assert.deepEqual(w.map(x=>x.p_category_id),['007','2']);assert.ok(w.every(x=>x.p_device_id===dev.id&&x.p_playlist_id===pl1&&x.p_media_type==='live'&&x.p_expected_version===0&&x.p_provider_generation===pg&&x.p_hidden));page.once('dialog',d=>d.accept());await group('AR').locator('.category-group-show').click();await page.waitForFunction(()=>document.querySelector('.category-feedback')?.textContent.includes('تم حفظ'));w=writes.filter(x=>x.kind==='hidden');assert.deepEqual(w.slice(2).map(x=>[x.p_category_id,x.p_expected_version,x.p_hidden]),[['007',1,false],['2',1,false]]);await tab('vod');assert.equal(await page.locator('.category-row.is-hidden').count(),0);await page.selectOption('#category-playlist',pl2);await page.locator('.category-row').first().waitFor();assert.equal(await page.locator('.category-row.is-hidden').count(),0);});
  await scenario('partial group failure visible preserves success',async()=>{await fresh();failLeaf='2';page.once('dialog',d=>d.accept());await hide('AR').click();await page.waitForFunction(()=>document.querySelector('.category-feedback')?.textContent.includes('ما انحفظ'));assert.equal(leaves.get(leafkey(pl1,'live','007')).hidden,true);assert.equal(leaves.has(leafkey(pl1,'live','2')),false);assert.match(await page.locator('.category-feedback').textContent(),/1/);});
  await scenario('one click AR then DE and order persisted reload',async()=>{await fresh();assert.equal(await page.locator('.category-order-toggle').isChecked(),false);await tickTop('AR');await tickTop('DE');assert.deepEqual(await rows(),['007','2','9','4','8','11','6']);const w=writes.filter(x=>x.kind==='order');assert.deepEqual(w.map(x=>x.p_order.prefixes),[['AR'],['AR','DE']]);assert.ok(w.every(x=>x.p_playlist_id===pl1&&x.p_media_type==='live'&&x.p_provider_generation===pg));assert.deepEqual(w.map(x=>x.p_expected_version),[0,3]);await open();assert.deepEqual(await rows(),['007','2','9','4','8','11','6']);});
@@ -105,34 +106,67 @@ try{
  await scenario('media playlist scopes and switch during save',async()=>{await fresh();let started;const began=new Promise(r=>started=r);let release;const wait=new Promise(r=>release=r);hold={started,wait};await top('AR').click();await began;await tab('vod');assert.equal(await page.locator('.category-order-toggle').isChecked(),false);await page.selectOption('#category-playlist',pl2);await page.locator('.category-row').first().waitFor();assert.equal(await page.locator('.category-order-toggle').isChecked(),false);release();await page.waitForTimeout(200);assert.equal(await page.locator('.category-order-toggle').isChecked(),false);assert.equal(orders.get(key(pl1,'live')).prefixes[0],'AR');await page.selectOption('#category-playlist',pl1);await tab('series');assert.equal(await page.locator('.category-order-toggle').isChecked(),false);await tab('live');assert.deepEqual(await rows(),['007','2','9','8','11','4','6']);});
 
 
- await scenario('mobile categories visibly usable off selected and manual',async()=>{
-   await page.setViewportSize({width:390,height:844});await fresh();
-   const geometry=async(label)=>{
-     const g=await page.evaluate(()=>{const p=document.querySelector('.category-panel'),d=document.querySelector('.category-dialog'),r=document.querySelector('.category-row'),c=document.querySelector('.category-order-toggle');p.scrollTop=0;const a=p.getBoundingClientRect(),b=d.getBoundingClientRect(),x=r.getBoundingClientRect(),q=c.getBoundingClientRect();return {height:a.height,bottom:a.bottom,dialogBottom:b.bottom,visibleRow:Math.max(0,Math.min(x.bottom,a.bottom,b.bottom)-Math.max(x.top,a.top,b.top)),checkboxWidth:q.width,checkboxHeight:q.height};});
-     assert.ok(g.height>=100,label+' panel height '+g.height);assert.ok(g.bottom<=g.dialogBottom+1,label+' panel outside dialog '+JSON.stringify(g));assert.ok(g.visibleRow>=40,label+' row not visible '+JSON.stringify(g));assert.ok(g.checkboxWidth<=28&&g.checkboxHeight<=28,label+' oversized checkbox '+JSON.stringify(g));await page.screenshot({path:dir+'/mobile-rows-'+label+'.png'});
-   };
-   await geometry('off');await tickTop('AR');await tickTop('DE');await geometry('selected');
-   await page.locator('.category-row[data-id="007"] [data-dir="1"]').click();await settled();await geometry('manual');
+
+ await scenario('default only eyes ordering separate back preserves state zero writes',async()=>{
+   await fresh(false);
+   assert.equal(await page.locator('.category-open-order').isVisible(),true);
+   for(const selector of ['.category-order','.category-move','.category-order-toggle','.category-groups','.category-selected'])assert.equal(await page.locator(selector).first().isVisible(),false,selector);
+   assert.equal(await page.locator('.category-row button:visible').count(),groups.length);
+   assert.equal(await page.locator('.category-row .category-eye:visible').count(),groups.length);
+   await page.locator('.category-search input').fill('AR');
+   await page.locator('.category-open-order').click();
+   assert.equal(await page.locator('.category-order-back').isVisible(),true);
+   assert.equal(await page.locator('.category-order-toggle').isVisible(),true);
+   assert.equal(await page.locator('.category-group-tools summary').isVisible(),true);
+   await page.locator('.category-group-tools summary').click();
+   assert.equal(await page.locator('.category-group[aria-label="AR"]').isVisible(),true);
+   assert.equal(await page.locator('.category-move').first().count(),1);
+   assert.equal(await page.locator('.category-eye:visible').count(),0);
+   await page.locator('.category-order-back').click();
+   assert.equal(await page.locator('.category-search input').inputValue(),'AR');
+   assert.equal(await page.locator('.category-open-order').evaluate(e=>e===document.activeElement),true);
+   assert.equal(writes.length,0);
+   await page.locator('.category-open-order').click();await page.keyboard.press('Escape');
+   assert.equal(await page.locator('.category-order').isVisible(),false);
+   assert.equal(await page.locator('.category-dialog').isVisible(),true);assert.equal(writes.length,0);
  });
- await scenario('mobile 390x844 category rows reachable with AR DE chosen',async()=>{await fresh();await page.setViewportSize({width:390,height:844});await page.locator('.category-order-toggle').check();await tickTop('AR');await tickTop('DE');
-  const m=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),d=r('.category-dialog'),pn=r('.category-panel'),o=r('.category-order'),cb=r('.category-order-toggle');return {dBottom:d.bottom,pBottom:pn.bottom,pH:pn.height,pTop:pn.top,oH:o.height,vh:innerHeight,cbW:cb.width,cbH:cb.height,row:!!document.querySelector('.category-row')}});
-  assert.ok(m.pBottom<=m.dBottom+1,JSON.stringify(m));assert.ok(m.pH>=100,JSON.stringify(m));assert.ok(m.oH<=0.25*m.vh+1,JSON.stringify(m));assert.ok(m.cbW<=24&&m.cbH<=24,JSON.stringify(m));assert.ok(m.oH>=120,JSON.stringify(m));assert.ok(await page.evaluate(()=>{const g=document.querySelector('.category-groups').getBoundingClientRect(),o=document.querySelector('.category-order').getBoundingClientRect();return g.height>=40&&g.top>=o.top-1}));assert.ok(m.row);
-  await page.locator('.category-row').first().scrollIntoViewIfNeeded();assert.equal(await page.locator('.category-row').first().isVisible(),true);
-  await page.screenshot({path:dir+'/mobile-category-ardeb.png'});});
-
-
- await scenario('large provider long name mobile group controls and rows reachable',async()=>{
-   const priorCustomer=dev.customer,priorName=playlists[0].name;
+ await scenario('default eyes hide show saved ordering survives back',async()=>{
+   await fresh(false);
+   const eye=page.locator('.category-row[data-id="007"] .category-eye');
+   await eye.click();await page.waitForFunction(()=>document.querySelector('.category-row[data-id="007"]').classList.contains('is-hidden'));
+   await page.locator('[data-filter="hidden"]').first().click();
+   assert.deepEqual(await rows(),['007']);
+   await page.locator('.category-open-order').click();await page.locator('.category-order-back').click();
+   assert.deepEqual(await rows(),['007']);assert.equal(writes.length,1);
+   await eye.click();await page.waitForFunction(()=>!document.querySelector('.category-row[data-id="007"]'));
+   assert.deepEqual(writes.map(x=>[x.kind,x.p_hidden]),[['hidden',true],['hidden',false]]);
+   await page.locator('[data-filter="all"]').click();await page.locator('.category-open-order').click();await page.locator('.category-group-tools summary').click();await tickTop('AR');
+   await page.locator('.category-order-back').click();assert.deepEqual(await rows(),['007','2','9','8','11','4','6']);
+   assert.equal(await page.locator('.category-move:visible').count(),0);
+ });
+ await scenario('large provider separate scrolling restored screenshots mobile390',async()=>{
+   const savedPlaylists=[...playlists];
    try{
-     dev.customer='تلفزيون مزود أسماء عربية طويلة للغاية '.repeat(5);playlists[0].name='اشتراك طويل لمزود يحتوي على اسم طويل جداً '.repeat(6);
-     groupsOverride=Array.from({length:90},(_,i)=>({id:String(10000+i),name:'G'+i+' | Long Provider Category '+i}));
-     await page.setViewportSize({width:390,height:844});await fresh();
-     const order=page.locator('.category-order'),checkbox=page.locator('.category-order-toggle');await checkbox.scrollIntoViewIfNeeded();
-     const metrics=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),o=r('.category-order'),c=r('.category-order-toggle'),p=r('.category-panel'),d=r('.category-dialog');return {oh:o.height,ot:o.top,ob:o.bottom,ct:c.top,cb:c.bottom,ph:p.height,dt:d.top,db:d.bottom,view:innerHeight};});
-     assert.ok(metrics.oh>=120,JSON.stringify(metrics));assert.ok(metrics.ph>=100,JSON.stringify(metrics));assert.ok(metrics.ct>=metrics.ot-1&&metrics.cb<=metrics.ob+1,JSON.stringify(metrics));assert.ok(metrics.ct>=metrics.dt-1&&metrics.cb<=metrics.db+1&&metrics.ct>=0&&metrics.cb<=metrics.view,JSON.stringify(metrics));
-     await page.locator('.category-group-more').scrollIntoViewIfNeeded();await page.locator('.category-group-more').click();assert.equal(await group('G89').count(),1);await top('G89').scrollIntoViewIfNeeded();await top('G89').click();await settled();assert.deepEqual(orders.get(key(pl1,'live')).prefixes,['G89']);await page.screenshot({path:dir+'/mobile-many-groups.png'});
-     const row=page.locator('.category-row').first();await row.scrollIntoViewIfNeeded();assert.equal(await row.isVisible(),true);const rect=await row.boundingBox();assert.ok(rect.y>=0&&rect.y+Math.min(rect.height,40)<=844,JSON.stringify(rect));await page.screenshot({path:dir+'/mobile-many-rows.png'});
-   }finally{dev.customer=priorCustomer;playlists[0].name=priorName;groupsOverride=null;}
+     playlists.splice(1);playlists[0]={...playlists[0],name:'اشتراك التلفزيون'};
+     groupsOverride=Array.from({length:90},(_,i)=>({id:String(10000+i),name:['AR','UK','DE','AL','4K','8K'][i%6]+'| '+['أخبار مباشرة','SPORT HD','أفلام سينما','WORLD NEWS','مسلسلات عربية','PREMIUM'][i%6]+' '+(i+1)}));
+     await page.setViewportSize({width:390,height:844});await fresh(false);
+     assert.equal(await page.locator('.category-dialog').evaluate(e=>e.scrollWidth<=e.clientWidth),true);
+     await page.screenshot({path:dir+'/declutter-default-390.png'});
+     await page.locator('.category-panel').evaluate(e=>e.scrollTop=450);
+     const before=await page.locator('.category-panel').evaluate(e=>e.scrollTop);
+     await page.locator('.category-open-order').click();
+     assert.equal(await page.locator('.category-panel').evaluate(e=>e.scrollTop),0);
+     await page.screenshot({path:dir+'/declutter-order-390.png'});
+     await page.locator('.category-group-tools summary').click();
+     await page.screenshot({path:dir+'/declutter-groups-390.png'});
+     await page.locator('.category-group-tools summary').click();
+     const row=page.locator('.category-row').first();await row.scrollIntoViewIfNeeded();
+     assert.equal(await row.locator('.category-move').isVisible(),true);
+     await page.screenshot({path:dir+'/declutter-manual-390.png'});
+     await page.locator('.category-order-back').click();
+     assert.equal(await page.locator('.category-panel').evaluate(e=>e.scrollTop),before);
+     assert.equal(writes.length,0);
+   }finally{groupsOverride=null;playlists.splice(0,playlists.length,...savedPlaylists);}
  });
  await scenario('swipe left reveals delete then cancel without writes or navigation',async()=>{
    await openDeviceList();const card=deviceCard(dev.id),button=card.locator('.swipe-del');
@@ -156,6 +190,25 @@ try{
  });
  await scenario('device editor delete fallback is keyboard accessible',async()=>{
    await openDeviceList();await page.goto('http://localhost:'+port+'/admin/?test='+ ++nonce+'#/d/'+dev.id);await page.locator('#device-advanced summary').click();await page.locator('[data-sec=info]').click();const fallback=page.locator('#del');await fallback.waitFor();await fallback.focus();assert.equal(await fallback.evaluate(e=>document.activeElement===e),true);await page.keyboard.press('Enter');await page.locator('#del-form').waitFor();assert.equal(await page.locator('.del-code').textContent(),dev.device_code);await page.locator('#del-form [data-close]').click();await page.locator('#del-form').waitFor({state:'detached'});assert.deepEqual(writes.filter(x=>x.kind==='delete'),[]);
+ });
+
+ await scenario('device reported label prefills editor customer wins explicit save only',async()=>{
+   const oldCustomer=dev.customer,oldModel=dev.model;
+   try{
+     dev.customer=null;dev.model='Alaa Player 3 / Andarium Virtual Device';
+     await openDeviceList();const label=await deviceCard(dev.id).locator('.who').textContent();
+     assert.equal(label,dev.model);
+     await deviceCard(dev.id).locator('.swipe-front').click();await page.locator('#device-name').waitFor();
+     assert.equal(await page.locator('#device-name').inputValue(),label);assert.deepEqual(writes,[]);
+     await page.screenshot({path:dir+'/device-label-prefill-390.png'});
+     await page.locator('#device-name').fill('صالون تجريبي');
+     await page.locator('#device-name-form button').click();
+     await page.waitForFunction(()=>document.querySelector('#device-name-result')?.textContent.includes('تم حفظ'));
+     assert.deepEqual(writes,[{kind:'device-name',id:dev.id,body:{customer:'صالون تجريبي'}}]);
+     await openDeviceList();assert.equal(await deviceCard(dev.id).locator('.who').textContent(),'صالون تجريبي');
+     await deviceCard(dev.id).locator('.swipe-front').click();await page.locator('#device-name').waitFor();
+     assert.equal(await page.locator('#device-name').inputValue(),'صالون تجريبي');assert.deepEqual(writes,[]);
+   }finally{dev.customer=oldCustomer;dev.model=oldModel;}
  });
  await scenario('no external requests and page errors',async()=>{assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);});
 }finally{await browser.close();try{process.kill(-server.pid)}catch{}}

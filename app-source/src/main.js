@@ -1,3 +1,4 @@
+import {deviceLabel} from './device-label.js';
 import {mountEasyServer} from './easy-server.js';
 import './easy-flow.css';
 import {createPublicPage,requestQueue} from './requests.js';
@@ -171,13 +172,13 @@ function devRow(d, i) {
     <span class="dev-ico st-${d.st}">${esc((d.customer || d.device_code).trim().charAt(0).toUpperCase())}</span>
     <div class="dev-main">
       <span class="code" dir="ltr">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span>
-      <span class="who" dir="auto">${esc(d.customer || d.model || '—')}</span>
+      <span class="who" dir="auto">${esc(deviceLabel(d) || '—')}</span>
     </div>
     <div class="dev-meta">
       ${badge(d.st)}
       <span class="muted sm">${d.expires_at ? '⏳ ' + fmtDate(d.expires_at) : t('noExpiry')}</span>
       <span class="muted sm">◉ ${ago(d.last_seen)} · ▤ ${d.playlists?.[0]?.count ?? 0}</span>
-    </div></a><button type="button" class="swipe-del" data-delete-device="${d.id}" tabindex="-1" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}">${t('delete')}</button></div>`;
+    </div></a><button type="button" class="swipe-del" data-delete-device="${d.id}" tabindex="-1" aria-label="${t('delete')} ${esc(deviceLabel(d))} ${esc(d.device_code)}">${t('delete')}</button></div>`;
 }
 function renderList() {
   const q = state.q.toLowerCase();
@@ -240,7 +241,7 @@ function renderReseller(devicesOnly) {
         <div class="rs-search">⌕<input id="q" placeholder="${t('search')}" value="${esc(state.q || '')}"></div></div>
       <div class="rs-scroll"><table><thead><tr><th>${t('deviceCode')}</th><th>${t('customer')}</th><th>${t('expiry')}</th><th>${t('status')}</th><th></th></tr></thead>
       <tbody>${shown.length ? shown.map((d) => `<tr data-id="${d.id}">
-        <td class="mono" dir="ltr">${esc(d.device_code)} <span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span></td><td>${esc(d.customer || d.model || '—')}</td>
+        <td class="mono" dir="ltr">${esc(d.device_code)} <span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span></td><td>${esc(deviceLabel(d) || '—')}</td>
         <td>${d.expires_at ? fmtDate(d.expires_at) : '—'}</td><td><span class="pill p-${d.st}">${t(d.st)}</span></td>
         <td class="act"><button class="dots" data-menu="${d.id}" aria-label="actions">${ico('dots')}</button></td></tr>`).join('')
         : `<tr><td colspan="5" class="muted rs-none">${t(total ? 'noMatch' : 'empty')}</td></tr>`}</tbody></table></div>
@@ -365,7 +366,7 @@ function addDeviceDialog() {
 }
 
 function confirmDeleteDevice(d) {
-  const name = d.customer || d.model || '—';
+  const name = deviceLabel(d) || '—';
   return new Promise(resolve => {
     let done = false; const finish = v => { if (!done) { done = true; resolve(v); } };
     dialog(`<h2 dir="auto">${quickText('حذف الجهاز؟','Delete this device?')}</h2>
@@ -410,7 +411,7 @@ async function renderDevice(id) {
       <div class="device-heading">
         <form id="device-name-form" class="device-name-form">
           <label for="device-name">${quickText('اسم الشخص أو المحل','Person or shop name')}</label>
-          <div class="row"><input id="device-name" name="customer" dir="auto" value="${esc(d.customer)}" placeholder="${quickText('مثلاً صالون أبو أحمد','e.g. Ahmed’s salon')}" autocomplete="off"><button class="btn ghost sm" type="submit">${quickText('حفظ الاسم','Save name')}</button></div>
+          <div class="row"><input id="device-name" name="customer" dir="auto" value="${esc(deviceLabel(d))}" placeholder="${quickText('مثلاً صالون أبو أحمد','e.g. Ahmed’s salon')}" autocomplete="off"><button class="btn ghost sm" type="submit">${quickText('حفظ الاسم','Save name')}</button></div>
           <p id="device-name-result" role="status" aria-live="polite"></p>
         </form>
         <div class="device-identity"><span class="code xl" dir="ltr">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span></div>
@@ -447,7 +448,7 @@ async function renderDevice(id) {
     </section>
     <form id="df" class="card rise dsec" data-panel="info" hidden style="--d:0ms">
       <div class="grid2">
-        <label>${t('customer')}<input name="customer" value="${esc(d.customer)}"></label>
+        <label>${t('customer')}<input name="customer" value="${esc(deviceLabel(d))}"></label>
       </div>
       <label>${t('note')}<textarea name="note" rows="2">${esc(d.note)}</textarea></label>
       ${d.model ? `<p class="muted sm">${t('model')}: ${esc(d.model)}</p>` : ''}
@@ -734,7 +735,7 @@ function renderQuick() {
     <section class="card quick-card"><form id="lookup"><label for="quick-code">${quickText('الكود اللي ظاهر على التلفزيون','Code shown on your TV')}</label><div class="row"><input id="quick-code" name="code" dir="ltr" class="mono" placeholder="A1B2C3D4E5F6" maxlength="64" autocomplete="off" required><button class="btn primary">${quickText('فتح الجهاز','Open device')}</button></div><p class="muted sm">${quickText('شغّل التطبيق أولاً. الأجهزة الجديدة تظهر باسم universe.','Open the app first. New app devices are labeled universe.')}</p><p id="quick-error" class="err" role="alert"></p></form><div id="quick-sub"></div></section>
     </details><div id="pending-editor"></div>
     <div class="quick-bottom"><a href="#/devices">${quickText('إدارة الأجهزة القديمة والتفاصيل','Existing devices and advanced details')}</a><a href="#/settings">${t('settings')}</a></div>
-    <section class="quick-recent"><h2>${t('recent')}</h2>${state.devices.slice(0,3).map(d => `<div class="swipe-wrap quick-swipe"><article class="quick-device-card swipe-front"><button type="button" class="quick-device" data-quick="${esc(d.device_code)}"><span class="mono">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span><span class="muted">${esc(d.customer || d.model || '')}</span>${badge(status(d))}</button><a class="btn ghost category-open-device" href="#/d/${d.id}">${quickText('إخفاء الفئات','Hide categories')}</a></article><button type="button" class="swipe-del" data-delete-device="${d.id}" tabindex="-1" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}">${t('delete')}</button></div>`).join('')}</section>
+    <section class="quick-recent"><h2>${t('recent')}</h2>${state.devices.slice(0,3).map(d => `<div class="swipe-wrap quick-swipe"><article class="quick-device-card swipe-front"><button type="button" class="quick-device" data-quick="${esc(d.device_code)}"><span class="mono">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span><span class="muted">${esc(deviceLabel(d))}</span>${badge(status(d))}</button><a class="btn ghost category-open-device" href="#/d/${d.id}">${quickText('إخفاء الفئات','Hide categories')}</a></article><button type="button" class="swipe-del" data-delete-device="${d.id}" tabindex="-1" aria-label="${t('delete')} ${esc(deviceLabel(d))} ${esc(d.device_code)}">${t('delete')}</button></div>`).join('')}</section>
   `);
   polishQuickText();
   bindDeviceDeletes();
