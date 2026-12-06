@@ -1,21 +1,22 @@
 import {createCategoryModel, sortCategories} from './category-model.js';
 import {getLang} from './i18n.js';
+import {resolveCategoryEndpoint} from './category-endpoint.js';
 import './categories.css';
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eye = hidden => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${hidden?'<path d="m3 3 18 18"/>':''}</svg>`;
 const tr = (ar,en) => getLang()==='ar'?ar:en;
-export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE_CATEGORY_API_BASE||'',apiEndpoint=import.meta.env.VITE_CATEGORY_API_ENDPOINT||''}) {
+export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE_CATEGORY_API_BASE||'',apiEndpoint=apiBase?(import.meta.env.VITE_CATEGORY_API_ENDPOINT||''):resolveCategoryEndpoint(import.meta.env)}) {
   const prior = document.activeElement;
   const wrap = document.createElement('div'); wrap.className='category-scrim';
   wrap.innerHTML=`<section class="category-dialog" role="dialog" aria-modal="true" aria-labelledby="category-title" dir="ltr">
-    <div class="category-header"><div><h2 id="category-title">${tr('إخفاء الفئات','Hide categories')}</h2><p class="category-device">${esc(device.customer||device.model||'TV')} <bdi>${esc(device.device_code)}</bdi></p></div><button class="category-close" aria-label="${tr('إغلاق','Close')}">×</button></div>
+    <div class="category-header"><div><h2 id="category-title">${tr('إخفاء الفئات','Hide categories')}</h2><p class="category-device" dir="auto"><bdi>${esc(device.customer||device.model||'TV')}</bdi> <bdi>${esc(device.device_code)}</bdi></p></div><button class="category-close" aria-label="${tr('إغلاق','Close')}">×</button></div>
     ${import.meta.env.MODE==='e2e'?'<p class="category-preview" dir="auto">معاينة ببيانات تجريبية · ليست فئات اشتراك حقيقي</p>':''}
     <p class="category-help" dir="auto">${tr('اضغط العين لإخفاء الفئة أو إظهارها. الحفظ تلقائي لهالجهاز بس.','Tap the eye to hide or show a category. Changes save automatically for this TV only.')}</p>
     <div class="category-playlists" ${playlists.length<2?'hidden':''}><label for="category-playlist">${tr('الاشتراك','Playlist')}</label><select id="category-playlist" aria-label="${tr('الاشتراك','Playlist')}">${playlists.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
     <div class="category-tabs" role="tablist" aria-label="${tr('نوع المحتوى','Media type')}">${[['live','مباشر','Live'],['vod','أفلام','Movies'],['series','مسلسلات','Series']].map(([type,ar,en],i)=>`<button id="category-tab-${type}" role="tab" aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="category-panel" data-media="${type}">${tr(ar,en)}</button>`).join('')}</div>
     <label class="category-search"><span class="sr-only">${tr('بحث بالفئات','Search categories')}</span><input type="search" placeholder="${tr('ابحث عن فئة…','Search categories…')}" autocomplete="off"></label>
-    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status"></div><div class="category-list"></div></div>
-    <p class="category-feedback" role="status" aria-live="polite"></p>
+    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status" dir="auto"></div><div class="category-list"></div></div>
+    <p class="category-feedback" role="status" aria-live="polite" dir="auto"></p>
     </section>`;
   document.body.append(wrap); const previousOverflow=document.body.style.overflow; document.body.style.overflow='hidden';
   const $=s=>wrap.querySelector(s), list=$('.category-list'), notice=$('.category-notice'), search=$('input[type=search]');
@@ -78,7 +79,7 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     const gen=++generation,pid=playlist,type=media;loading=true;data=[];draw();
     notice.hidden=false;notice.textContent=tr('عم نحمّل الفئات…','Loading categories…');$('.category-feedback').textContent='';
     const pl=playlists.find(p=>p.id===pid);
-    if(!pl){loading=false;notice.textContent=tr('أضف اشتراك لهالجهاز أولاً.','Add a playlist to this device first.');draw();return;}
+    if(!pl){loading=false;notice.textContent=tr('ما في سيرفر معيّن لهالجهاز. أضف سيرفر أولاً.','No server is assigned to this device. Add a server first.');draw();return;}
     if(pl.type!=='xtream'){loading=false;notice.textContent=tr('قوائم M3U ما إلها أرقام فئات Xtream. إخفاء مجموعات M3U غير متاح حالياً.','M3U has no Xtream category IDs. Hiding M3U groups is not supported yet.');draw();return;}
     const cacheKey=JSON.stringify([pid,type]);
     try{

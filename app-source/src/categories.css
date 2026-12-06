@@ -25,3 +25,5 @@
 .category-hidden-link{display:inline-flex;gap:6px;align-items:baseline;color:var(--saffron);text-decoration:underline;font:inherit;min-height:28px;padding:0}
 .category-chip:focus-visible,.category-showall:focus-visible,.category-hidden-link:focus-visible{outline:3px solid var(--saffron);outline-offset:3px}
 .category-row.is-hidden{border-inline-start:4px solid var(--saffron);opacity:.85}.category-row.is-hidden .category-name{text-decoration:line-through;text-decoration-thickness:1px}
+
+.category-notice,.category-feedback,.category-device{unicode-bidi:plaintext}.category-feedback{text-align:start}
