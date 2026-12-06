@@ -40,3 +40,4 @@
 .category-group button:focus-visible,.category-move-btn:focus-visible,.category-order-switch input:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
 .category-move{display:flex;flex-direction:column;gap:2px;flex-shrink:0}.category-move[hidden]{display:none}.category-move-btn{width:44px;height:30px;border-radius:8px;background:var(--ink);color:var(--saffron);font-size:12px;touch-action:manipulation}
 .category-row .category-name{flex:1}
+.category-group-more{min-height:44px;padding:6px 14px;border-radius:12px;background:var(--ink3);color:var(--saffron);font-size:13px}.category-group-more:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}.category-groups{max-height:160px}

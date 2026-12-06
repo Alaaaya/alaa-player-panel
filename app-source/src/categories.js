@@ -21,7 +21,7 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     </section>`;
   document.body.append(wrap); const previousOverflow=document.body.style.overflow; document.body.style.overflow='hidden';
   const $=s=>wrap.querySelector(s), list=$('.category-list'), notice=$('.category-notice'), search=$('input[type=search]');
-  const orders=new Map(),drafts=new Map(),orderBusy=new Set();
+  let showAllGroups=false;const orders=new Map(),drafts=new Map(),orderBusy=new Set();
   let filter='all',media='live', playlist=playlists[0]?.id, generation=0, closed=false, data=[], loading=false;
   const cache=new Map(), nodes=new Map();
   const model=createCategoryModel(async args=> {
@@ -56,7 +56,8 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     const all=[...found,...chosen.filter(p=>!names.has(p)).map(p=>({prefix:p,ids:[]}))];
     const busy=orderBusy.has(scopeKey())||model.isBulk(playlist,media);
     if(!all.length){const n=document.createElement('p');n.className='category-order-help';n.textContent=tr('ما في مجموعات واضحة بهالقسم.','No clear groups in this section.');box.append(n);return;}
-    for(const g of all){
+    const LIMIT=12,shown=showAllGroups?all:all.filter((g,i)=>i<LIMIT||chosen.includes(g.prefix));
+    for(const g of shown){
       const ids=g.ids.length?g.ids:rows.filter(r=>prefixOf(r.name)===g.prefix).map(r=>r.id),hiddenN=ids.filter(id=>rows.find(r=>r.id===id)?.hidden).length,allHidden=ids.length>0&&hiddenN===ids.length;
       const rank=chosen.indexOf(g.prefix),row=document.createElement('div');row.className='category-group';
       const top=document.createElement('button');top.type='button';top.className='category-group-top';top.setAttribute('aria-pressed',String(rank>=0));top.disabled=busy;
@@ -69,6 +70,7 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
       top.dataset.fk='t:'+g.prefix;hb.dataset.fk='h:'+g.prefix;
       row.append(top,hb);box.append(row);
     }
+    if(all.length>shown.length||showAllGroups&&all.length>LIMIT){const m=document.createElement('button');m.type='button';m.className='category-group-more';m.dataset.fk='more';m.textContent=showAllGroups?tr('أقل','Show fewer'):tr('كل المجموعات ('+all.length+')','All groups ('+all.length+')');m.setAttribute('aria-expanded',String(showAllGroups));m.onclick=()=>{showAllGroups=!showAllGroups;draw();};box.append(m);}
     if(fk){const el=[...box.querySelectorAll('button')].find(b=>b.dataset.fk===fk&&!b.disabled)||box.querySelector('button:not(:disabled)');el?.focus({preventScroll:true});}
   }
   async function bulkHide(ids,hidden,label){
@@ -100,7 +102,7 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     const focus=document.activeElement,focusMove=focus?.classList?.contains('category-move-btn')?[focus.closest('.category-row')?.dataset.id,focus.dataset.dir]:null;
     const rows=data.map(c=>model.get(playlist,media,c.id)).filter(Boolean);
     const hidden=rows.filter(c=>c.hidden).map(c=>c.id),ord=curOrder(),q=search.value.trim().toLocaleLowerCase();
-    const sorted=(ord.enabled?effectiveOrder(rows,ord).filter(r=>r.name.toLocaleLowerCase().includes(q)):sortCategories(rows,hidden,search.value)).filter(r=>filter==='all'||(filter==='hidden')===r.hidden);
+    const sorted=(ord.enabled?effectiveOrder(rows,ord).filter(r=>r.name.toLocaleLowerCase().includes(q)):rows.filter(r=>r.name.toLocaleLowerCase().includes(q))).filter(r=>filter==='all'||(filter==='hidden')===r.hidden);
     drawGroups(rows);
     const bulk=model.isBulk(playlist,media);
     wrap.querySelectorAll('.category-chip').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
