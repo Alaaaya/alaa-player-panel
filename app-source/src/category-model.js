@@ -15,25 +15,43 @@ export function createCategoryModel(write) {
     }},
     get(playlist, media, id) { return rows.get(categoryKey(playlist,media,id)); },
     isBulk(playlist, media) { return bulkScopes.has(JSON.stringify([playlist,media])); },
-    // Sequentially unhide only rows hidden in this playlist/media; other scopes untouched.
-    async unhideAll(playlist, media, ids, changed = () => {}) {
+    // Each group write remains a canonical versioned leaf delta, never a stale
+    // replacement of the hidden-ID object. IDs outside this scope are ignored.
+    async setHiddenAll(playlist, media, ids, hidden, changed = () => {}) {
       const scope = JSON.stringify([playlist,media]);
-      if(bulkScopes.has(scope)) return {total:0,done:0,failed:0,providerChanged:false};
-      const targets = ids.filter(id => { const r = rows.get(categoryKey(playlist,media,id)); return r?.hidden && !r.saving; });
+      if(typeof hidden !== 'boolean' || bulkScopes.has(scope)) return {total:0,done:0,failed:0,providerChanged:false};
+      const targets = [...new Set(ids.map(String))].filter(id => {
+        const r = rows.get(categoryKey(playlist,media,id));
+        return r && r.hidden !== hidden;
+      });
       const out = {total:targets.length,done:0,failed:0,providerChanged:false};
       bulkScopes.add(scope); changed();
       try {
-        for(const id of targets) {
-          const row = await this.toggle(playlist,media,id,changed,true);
-          if(row && !row.error && !row.hidden) out.done++; else { out.failed++; if(row?.providerChanged){out.providerChanged=true;break;} }
+        for(let i=0;i<targets.length;i++) {
+          const id=targets[i], current=rows.get(categoryKey(playlist,media,id));
+          if(current?.hidden === hidden && !current.saving) {out.done++;continue;}
+          const row = await this.setHidden(playlist,media,id,hidden,changed,true);
+          if(row && !row.error && row.hidden === hidden) out.done++;
+          else {
+            out.failed++;
+            if(row?.providerChanged){out.providerChanged=true;out.failed+=targets.length-i-1;break;}
+          }
         }
       } finally { bulkScopes.delete(scope); changed(); }
       return out;
     },
+    async unhideAll(playlist, media, ids, changed = () => {}) {
+      return this.setHiddenAll(playlist,media,ids,false,changed);
+    },
     async toggle(playlist, media, id, changed = () => {}, fromBulk = false) {
+      const row=rows.get(categoryKey(playlist,media,id));
+      if(!row)return;
+      return this.setHidden(playlist,media,id,!row.hidden,changed,fromBulk);
+    },
+    async setHidden(playlist, media, id, hidden, changed = () => {}, fromBulk = false) {
       const key = categoryKey(playlist,media,id), row = rows.get(key);
-      if(!row || row.saving || (!fromBulk && bulkScopes.has(JSON.stringify([playlist,media])))) return;
-      const previous = {...row}; row.hidden = !row.hidden; row.saving = true; row.error = false; changed();
+      if(typeof hidden !== 'boolean' || !row || row.saving || (!fromBulk && bulkScopes.has(JSON.stringify([playlist,media])))) return;
+      const previous = {...row}; row.hidden = hidden; row.saving = true; row.error = false; row.providerChanged = false; changed();
       try {
         const result = await write({playlist_id:playlist,media_type:media,category_id:id,hidden:row.hidden,expected_version:row.version,provider_generation:row.provider_generation});
         if(result.status !== 'saved') throw Object.assign(new Error('not_saved'), {result});
