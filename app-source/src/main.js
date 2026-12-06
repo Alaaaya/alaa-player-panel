@@ -166,7 +166,7 @@ const emptyArt = `<svg class="art" viewBox="0 0 200 150" aria-hidden="true">
   <rect x="70" y="124" width="10" height="10" rx="2" class="leg"/><rect x="120" y="124" width="10" height="10" rx="2" class="leg"/></svg>`;
 
 function devRow(d, i) {
-  return `<div class="dev-wrap rise" style="--d:${Math.min(i, 14) * 45}ms"><a class="dev" href="#/d/${d.id}">
+  return `<div class="dev-wrap swipe-wrap rise" style="--d:${Math.min(i, 14) * 45}ms"><a class="dev swipe-front" draggable="false" href="#/d/${d.id}">
     <span class="dev-glow"></span>
     <span class="dev-ico st-${d.st}">${esc((d.customer || d.device_code).trim().charAt(0).toUpperCase())}</span>
     <div class="dev-main">
@@ -177,7 +177,7 @@ function devRow(d, i) {
       ${badge(d.st)}
       <span class="muted sm">${d.expires_at ? '⏳ ' + fmtDate(d.expires_at) : t('noExpiry')}</span>
       <span class="muted sm">◉ ${ago(d.last_seen)} · ▤ ${d.playlists?.[0]?.count ?? 0}</span>
-    </div></a><button type="button" class="dev-trash" data-delete-device="${d.id}" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}" title="${t('delete')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg></button></div>`;
+    </div></a><button type="button" class="swipe-del" data-delete-device="${d.id}" tabindex="-1" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}">${t('delete')}</button></div>`;
 }
 function renderList() {
   const q = state.q.toLowerCase();
@@ -676,12 +676,55 @@ function polishQuickText() {
 }
 const quickText = (ar, en) => getLang() === 'ar' ? ar : en;
 let quickRefreshTimer;
+/* swipe-left to reveal delete (touch/pen only; vertical scroll untouched) */
+const SWIPE_W = 96;
+let swipeSuppress = false;
+function closeSwipe(w) { if (!w) return; w.classList.remove('open'); w.querySelector('.swipe-front')?.style.removeProperty('--sx'); w.querySelector('.swipe-del')?.setAttribute('tabindex', '-1'); }
+function openSwipe(w) { app.querySelectorAll('.swipe-wrap.open').forEach(o => o !== w && closeSwipe(o)); w.classList.add('open'); w.querySelector('.swipe-front').style.setProperty('--sx', -SWIPE_W + 'px'); w.querySelector('.swipe-del').removeAttribute('tabindex'); }
+function initSwipe() {
+  if (app.dataset.swipe) return; app.dataset.swipe = '1';
+  let g = null;
+  app.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' || !e.isPrimary) return;
+    const front = e.target.closest('.swipe-front'); if (!front || e.target.closest('.swipe-del')) return;
+    const w = front.closest('.swipe-wrap');
+    g = { id: e.pointerId, x: e.clientX, y: e.clientY, w, front, base: w.classList.contains('open') ? -SWIPE_W : 0, mode: '', off: 0 };
+  });
+  app.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.mode) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy) && (dx < 0 || g.base)) { g.mode = 'h'; g.w.classList.add('dragging'); try { g.front.setPointerCapture(e.pointerId); } catch {} }
+      else { g = null; return; }
+    }
+    g.off = Math.max(-SWIPE_W, Math.min(0, g.base + dx));
+    g.front.style.setProperty('--sx', g.off + 'px');
+  });
+  const end = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const cur = g; g = null;
+    if (cur.mode !== 'h') return;
+    cur.w.classList.remove('dragging');
+    swipeSuppress = true; setTimeout(() => { swipeSuppress = false; }, 350);
+    if (e.type !== 'pointercancel' && cur.off < -SWIPE_W / 2) openSwipe(cur.w); else closeSwipe(cur.w);
+  };
+  app.addEventListener('pointerup', end); app.addEventListener('pointercancel', end);
+  app.addEventListener('click', e => {
+    const front = e.target.closest('.swipe-front');
+    if (swipeSuppress && front) { e.preventDefault(); e.stopPropagation(); return; }
+    const w = front?.closest('.swipe-wrap');
+    if (w?.classList.contains('open')) { e.preventDefault(); e.stopPropagation(); closeSwipe(w); }
+  }, true);
+  app.addEventListener('keydown', e => { if (e.key === 'Escape') app.querySelectorAll('.swipe-wrap.open').forEach(closeSwipe); });
+}
 function bindDeviceDeletes() {
+  initSwipe();
   app.querySelectorAll('[data-delete-device]').forEach(button => {
     button.onclick = e => {
       e.preventDefault(); e.stopPropagation();
       const d = state.devices.find(d => d.id === button.dataset.deleteDevice);
-      if (d) deleteDevice(d, button);
+      if (d) deleteDevice(d, button).finally(() => closeSwipe(button.closest('.swipe-wrap')));
     };
   });
 }
@@ -695,7 +738,7 @@ function renderQuick() {
     <section class="card quick-card"><form id="lookup"><label for="quick-code">${quickText('الكود اللي ظاهر على التلفزيون','Code shown on your TV')}</label><div class="row"><input id="quick-code" name="code" dir="ltr" class="mono" placeholder="A1B2C3D4E5F6" maxlength="64" autocomplete="off" required><button class="btn primary">${quickText('فتح الجهاز','Open device')}</button></div><p class="muted sm">${quickText('شغّل التطبيق أولاً. الأجهزة الجديدة تظهر باسم universe.','Open the app first. New app devices are labeled universe.')}</p><p id="quick-error" class="err" role="alert"></p></form><div id="quick-sub"></div></section>
     </details><div id="pending-editor"></div>
     <div class="quick-bottom"><a href="#/devices">${quickText('إدارة الأجهزة القديمة والتفاصيل','Existing devices and advanced details')}</a><a href="#/settings">${t('settings')}</a></div>
-    <section class="quick-recent"><h2>${t('recent')}</h2>${state.devices.slice(0,3).map(d => `<article class="quick-device-card"><button type="button" class="quick-device" data-quick="${esc(d.device_code)}"><span class="mono">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span><span class="muted">${esc(d.customer || d.model || '')}</span>${badge(status(d))}</button><a class="btn ghost category-open-device" href="#/d/${d.id}">${quickText('إخفاء الفئات','Hide categories')}</a><button type="button" class="btn danger ghost delete-device" data-delete-device="${d.id}" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}">${t('delete')}</button></article>`).join('')}</section>
+    <section class="quick-recent"><h2>${t('recent')}</h2>${state.devices.slice(0,3).map(d => `<div class="swipe-wrap quick-swipe"><article class="quick-device-card swipe-front"><button type="button" class="quick-device" data-quick="${esc(d.device_code)}"><span class="mono">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span><span class="muted">${esc(d.customer || d.model || '')}</span>${badge(status(d))}</button><a class="btn ghost category-open-device" href="#/d/${d.id}">${quickText('إخفاء الفئات','Hide categories')}</a></article><button type="button" class="swipe-del" data-delete-device="${d.id}" tabindex="-1" aria-label="${t('delete')} ${esc(d.customer || d.model || '')} ${esc(d.device_code)}">${t('delete')}</button></div>`).join('')}</section>
   `);
   polishQuickText();
   bindDeviceDeletes();
