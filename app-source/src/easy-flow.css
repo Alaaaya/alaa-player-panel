@@ -1,0 +1,18 @@
+
+/* Flow and containment only. Existing Thalj colours, typography and cards stay intact. */
+html .add-device-row{display:flex;justify-content:flex-end;margin:0 0 20px;position:relative}
+html .add-device-row .fab,html[data-theme=thalj] .add-device-row .fab{position:static;inset:auto;margin:0;animation:none;transform:none}
+html .add-device-row .fab:after{display:none}
+.easy-advanced{margin:20px 0 24px}.easy-advanced>summary{cursor:pointer;padding:16px 0;min-height:48px;color:var(--cream);font-weight:600}
+.easy-advanced>summary span{margin-inline-start:12px;font-weight:400}
+.easy-activation{margin-bottom:20px;gap:12px;flex-wrap:wrap}
+#easy-server{padding:24px;margin-bottom:24px}#easy-server h2{font-size:20px}
+#easy-server .row{gap:12px;flex-wrap:wrap}#easy-server .seg{margin:20px 0}
+#easy-server .t-m3u{display:none}#easy-server[data-type=m3u] .t-m3u{display:block}#easy-server[data-type=m3u] .t-xtream{display:none}
+#easy-server .wide{min-height:50px}#easy-result{margin-top:14px}
+#easy-server input[aria-invalid=true]{border-color:var(--coral)}
+#easy-server label{min-width:0}#easy-server input{max-width:100%;min-width:0}
+#easy-server .pwrow input{width:0;flex:1}#easy-server .pwrow button{flex-shrink:0}
+#easy-server input,#af input{font-size:16px}
+@media(max-width:560px){#easy-server{padding:16px}#easy-server .grid2{grid-template-columns:1fr}.easy-advanced>summary span{display:block;margin:6px 0 0}.easy-activation .btn{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){.sheet{transition:transform .18s ease,opacity .18s ease}}

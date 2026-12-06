@@ -1,3 +1,5 @@
+import {mountEasyServer} from './easy-server.js';
+import './easy-flow.css';
 import {createPublicPage,requestQueue} from './requests.js';
 import {openCategories} from './categories.js';
 import { createClient } from '@supabase/supabase-js';
@@ -310,8 +312,8 @@ function renderDashboard() {
       <div class="search"><span>⌕</span><input id="q" placeholder="${t('search')}" value="${esc(state.q)}"></div>
       <div class="chips">${['all', 'active', 'soon', 'expired', 'inactive'].map((f) => `<button class="chip ${state.filter === f ? 'on' : ''}" data-f="${f}">${t(f)}</button>`).join('')}</div>
     </div>
+    <div class="add-device-row"><button class="fab" id="add" aria-label="${t('addDevice')}"><b>＋</b><span>${t('addDevice')}</span></button></div>
     <section class="list" id="listbox"></section>
-    <button class="fab" id="add" aria-label="${t('addDevice')}"><b>＋</b><span>${t('addDevice')}</span></button>
   `);
   renderList(); countUp();
   app.querySelectorAll('[data-f]').forEach((b) => (b.onclick = () => { state.filter = b.dataset.f; renderList(); }));
@@ -335,19 +337,26 @@ function addDeviceDialog() {
     <h2>${t('addDevice')}</h2>
     <form id="af">
       <label>${t('deviceCode')}<input name="device_code" required dir="ltr" class="mono" autocapitalize="characters"></label>
-      <label>${t('customer')}<input name="customer"></label>
+      <label>${t('customer')} <span class="muted sm">(اختياري)</span><input name="customer" autocomplete="off"></label>
+      <details class="easy-advanced"><summary>متقدم</summary>
       <label>${t('expiry')}<input name="expires_at" type="date"></label>
       <label class="switch"><input type="checkbox" name="active" checked><span></span>${t('activeToggle')}</label>
-      <div class="row end"><button type="button" class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary">${t('save')}</button></div>
+      </details><div class="row end"><button type="button" class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary">${t('save')}</button></div>
     </form>`, (w, close) => {
     $('#af', w).onsubmit = async (e) => {
       e.preventDefault();
+      if(e.target.dataset.busy)return;
       const f = new FormData(e.target);
       const code = f.get('device_code').trim().toUpperCase();
       if (!code) return toast(t('required'), true);
       const row = { device_code: code, customer: f.get('customer') || null, active: !!f.get('active'),
         expires_at: f.get('expires_at') ? new Date(f.get('expires_at') + 'T23:59:59').toISOString() : null };
-      const { data, error } = await sb.from('devices').insert(row).select().single();
+      const btn=e.target.querySelector('button.primary'); btn.disabled=true;e.target.dataset.busy='1';
+      let data,error;
+      try { ({data,error}=await sb.from('devices').insert(row).select().single()); }
+      catch { error={message:quickText('ما تم الحفظ. جرّب مرة ثانية.','Not saved. Try again.')}; }
+      finally {btn.disabled=false;delete e.target.dataset.busy;}
+
       if (error) return toast(error.code === '23505' ? t('exists') : error.message, true);
       close(); toast(t('created')); location.hash = '#/d/' + data.id;
     };
@@ -390,6 +399,9 @@ async function renderDevice(id) {
       </div>
       ${d.expires_at ? `<div class="hero-exp muted sm">${t('expiry')}: <b dir="ltr">${dateVal}</b>${daysLeft !== null ? ` · ${Math.abs(daysLeft)} ${t('days')}` : ''}</div>` : ''}
     </section>
+    <div class="row between easy-activation"><span class="muted sm">حفظ السيرفر يفعّل الجهاز تلقائياً</span><button type="button" id="easy-activate" class="btn primary sm" ${d.active ? 'disabled' : ''}>${d.active ? 'الجهاز مفعّل' : 'تفعيل الجهاز'}</button></div>
+    <div id="easy-server-root"></div>
+    <details class="easy-advanced" id="device-advanced"><summary>متقدم <span class="muted sm">القوائم، الفئات، الاشتراك ومعلومات الجهاز</span></summary>
     <nav class="dtiles rise" style="--d:80ms">
       <button type="button" class="dtile" data-sec="sub" aria-expanded="false" aria-controls="sf"><i>◷</i><span>${quickText('الاشتراك','Subscription')}</span></button>
       <button type="button" class="dtile" data-sec="pl" aria-expanded="false" aria-controls="playlists"><i>≣</i><span>${quickText('القوائم','Playlists')}</span></button>
@@ -423,6 +435,7 @@ async function renderDevice(id) {
       <div class="device-actions one"><button class="btn primary">${t('save')}</button></div>
       <button type="button" class="btn danger wide" id="del">${t('delete')}</button>
     </form>
+    </details>
   `);
   countUp();
   const collapseSections = () => {
@@ -454,6 +467,34 @@ async function renderDevice(id) {
   $('#hide-categories').onclick = () => { collapseSections(); openCategories({sb,device:d,playlists:pls||[]}); };
   const openNew = () => plErr ? toast(t('plLoadErr'), true) : playlistDialog(id, null, (pls || []).length);
   $('#addpl2').onclick = openNew;
+  const easyRoot=$('#easy-server-root');
+  if(!plErr) mountEasyServer({root:easyRoot,sb,d,playlists:pls||[],esc,t,toast});
+  else easyRoot.innerHTML='<p class="err">ما قدرنا نحمّل السيرفرات. حدّث الصفحة للمحاولة.</p>';
+  easyRoot.addEventListener('subscription-saved',e=>{
+    const existing=(pls||[]).find(p=>p.id===e.detail.id);
+    if(existing) Object.assign(existing,e.detail);else pls?.push(e.detail);
+    // Refresh the advanced list only when opened, never discard unsaved server fields.
+    $('#device-advanced').dataset.stale='1';
+  });
+  $('#device-advanced').addEventListener('toggle',()=>{
+    if($('#device-advanced').open && $('#device-advanced').dataset.stale){
+      const list=$('#playlists');
+      list.querySelectorAll('.pl,.empty-pl').forEach(el=>el.remove());
+      (pls||[]).forEach(p=>{
+        const row=document.createElement('div');row.className='pl';
+        row.innerHTML='<span class="ptype">'+esc(p.type==='m3u'?'M3U':'XC')+'</span><div class="pl-body"><b>'+esc(p.name)+'</b></div><button class="icon" aria-label="تعديل">✎</button>';
+        row.querySelector('button').onclick=()=>playlistDialog(id,p);list.append(row);
+      }); delete $('#device-advanced').dataset.stale;
+    }
+  });
+  $('#easy-activate').onclick=async e=>{
+    const b=e.currentTarget;b.disabled=true;
+    try {const {data,error}=await sb.from('devices').update({active:true}).eq('id',id).select('id');
+      if(error||!data?.length)throw Error();
+      b.textContent='الجهاز مفعّل';toast(t('saved'));$('[name=active]').checked=true;
+    }catch{b.disabled=false;toast('ما تم التفعيل. جرّب مرة ثانية.',true);}
+  };
+
   if (plErr) $('#plretry').onclick = () => renderDevice(id);
   app.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => playlistDialog(id, pls.find((p) => p.id === b.dataset.edit))));
 }
@@ -523,7 +564,7 @@ function setTheme(th) {
   document.documentElement.dataset.theme = th; localStorage.setItem('theme', th);
   document.querySelector('meta[name=theme-color]').content = THEME_BG[th];
 }
-setTheme(localStorage.getItem('theme'));
+setTheme(localStorage.getItem('theme') || 'thalj');
 
 /* ---------- photo background override (independent of theme) ---------- */
 const BGS = [['snow','الجبال والثلج','Snow mountains'],['aurora','الشفق القطبي','Aurora'],['city','مدينة ليلية','Night city'],['desert','كثبان الصحراء','Desert dunes'],['ocean','المحيط','Ocean'],['forest','الغابة','Forest'],['palace','ليلة عربية','Arabian night'],['galaxy','المجرة','Galaxy'],['sunset','غروب','Sunset'],['abstract','داكن مجرد','Dark abstract']];
@@ -669,7 +710,7 @@ async function route() {
   if (h.startsWith('#/d/')) return renderDevice(h.slice(4));
   if (h === '#/settings') return renderSettings(session);
   await loadDevices();
-  if (h !== '#/devices' && h !== '#/advanced') return renderQuick();
+  if (h !== '#/devices' && h !== '#/advanced') return renderDashboard();
   if (isRes()) return renderReseller(h === '#/devices');
   renderDashboard();
   if (document.documentElement.dataset.theme === 'thalj' && h === '#/devices') $('.frost-nav a[href="#/devices"]').classList.add('on'), $('.frost-nav a[href="#/"]').classList.remove('on');
