@@ -16,3 +16,9 @@ html .add-device-row .fab:after{display:none}
 #easy-server input,#af input{font-size:16px}
 @media(max-width:560px){#easy-server{padding:16px}#easy-server .grid2{grid-template-columns:1fr}.easy-advanced>summary span{display:block;margin:6px 0 0}.easy-activation .btn{min-height:44px}}
 @media(prefers-reduced-motion:no-preference){.sheet{transition:transform .18s ease,opacity .18s ease}}
+.device-name-form{margin:0 0 24px;width:100%}.device-name-form .row{gap:12px;align-items:center}.device-name-form input{min-width:0;flex:1;font-size:18px}.device-name-form button{flex-shrink:0;min-height:46px}#device-name-result:empty{display:none}#device-name-result{margin-top:10px}
+html[lang=ar] #easy-server p,html[lang=ar] #easy-server h2,html[lang=ar] #device-name-result,html[lang=ar] .easy-activation>span,html[lang=ar] .easy-advanced>summary,html[lang=ar] #af>label,html[lang=ar] .device-name-form>label{direction:rtl;unicode-bidi:plaintext;text-align:right}
+html[lang=ar] #easy-server label,html[lang=ar] #easy-server button,html[lang=ar] #af button,html[lang=ar] .device-name-form button{unicode-bidi:plaintext}
+html[lang=ar] #easy-server .t-xtream>label,html[lang=ar] #easy-server .t-m3u>label,html[lang=ar] #easy-server .grid2>label{direction:rtl;text-align:right}
+#easy-server input[dir=ltr]{direction:ltr;text-align:left;unicode-bidi:isolate}
+@media(max-width:560px){.device-name-form .row{flex-wrap:wrap}.device-name-form input{flex-basis:100%}.device-name-form button{margin-left:auto}}

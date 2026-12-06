@@ -168,10 +168,10 @@ const emptyArt = `<svg class="art" viewBox="0 0 200 150" aria-hidden="true">
 function devRow(d, i) {
   return `<a class="dev rise" style="--d:${Math.min(i, 14) * 45}ms" href="#/d/${d.id}">
     <span class="dev-glow"></span>
-    <span class="dev-ico st-${d.st}">${(d.customer || d.device_code).trim().charAt(0).toUpperCase()}</span>
+    <span class="dev-ico st-${d.st}">${esc((d.customer || d.device_code).trim().charAt(0).toUpperCase())}</span>
     <div class="dev-main">
       <span class="code" dir="ltr">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span>
-      <span class="who">${esc(d.customer || d.model || '—')}</span>
+      <span class="who" dir="auto">${esc(d.customer || d.model || '—')}</span>
     </div>
     <div class="dev-meta">
       ${badge(d.st)}
@@ -337,7 +337,7 @@ function addDeviceDialog() {
     <h2>${t('addDevice')}</h2>
     <form id="af">
       <label>${t('deviceCode')}<input name="device_code" required dir="ltr" class="mono" autocapitalize="characters"></label>
-      <label>${t('customer')} <span class="muted sm">(اختياري)</span><input name="customer" autocomplete="off"></label>
+      <label>${quickText('اسم الشخص أو المحل','Person or shop name')} <span class="muted sm">(اختياري)</span><input name="customer" dir="auto" placeholder="${quickText('مثلاً صالون أبو أحمد','e.g. Ahmed’s salon')}" autocomplete="off"></label>
       <details class="easy-advanced"><summary>متقدم</summary>
       <label>${t('expiry')}<input name="expires_at" type="date"></label>
       <label class="switch"><input type="checkbox" name="active"><span></span>${t('activeToggle')}</label>
@@ -394,6 +394,11 @@ async function renderDevice(id) {
     <a href="#/" class="back">${getLang() === 'ar' ? '→' : '←'} ${t('back')}</a>
     <section class="hero rise device-hero card">
       <div class="device-heading">
+        <form id="device-name-form" class="device-name-form">
+          <label for="device-name">${quickText('اسم الشخص أو المحل','Person or shop name')}</label>
+          <div class="row"><input id="device-name" name="customer" dir="auto" value="${esc(d.customer)}" placeholder="${quickText('مثلاً صالون أبو أحمد','e.g. Ahmed’s salon')}" autocomplete="off"><button class="btn ghost sm" type="submit">${quickText('حفظ الاسم','Save name')}</button></div>
+          <p id="device-name-result" role="status" aria-live="polite"></p>
+        </form>
         <div class="device-identity"><span class="code xl" dir="ltr">${esc(d.device_code)}</span><span class="app-label">${d.app_type === 'universe' ? 'universe' : 'Alaa Player'}</span></div>
         <div class="hero-meta">${badge(st)}<span class="muted sm">◉ ${t('lastSeen')}: ${ago(d.last_seen)}</span></div>
       </div>
@@ -438,6 +443,21 @@ async function renderDevice(id) {
     </details>
   `);
   countUp();
+  $('#device-name-form').onsubmit=async e=>{
+    e.preventDefault();
+    const form=e.currentTarget;if(form.dataset.busy)return;
+    const name=form.elements.customer.value.trim()||null;
+    const btn=form.querySelector('button'), result=$('#device-name-result');
+    form.dataset.busy='1';btn.disabled=true;result.textContent='';
+    try{
+      const {data,error}=await sb.from('devices').update({customer:name}).eq('id',id).select('id');
+      if(error||!data?.length)throw Error();
+      d.customer=name;
+      $('#df [name=customer]').value=name||'';
+      result.textContent=quickText('تم حفظ الاسم','Name saved');
+    }catch{result.textContent=quickText('ما تم حفظ الاسم. جرّب مرة ثانية.','Name not saved. Try again.');}
+    finally{delete form.dataset.busy;btn.disabled=false;}
+  };
   const collapseSections = () => {
     app.querySelectorAll('.dtile[data-sec]').forEach((x) => x.setAttribute('aria-expanded', 'false'));
     app.querySelectorAll('[data-panel]').forEach((p) => (p.hidden = true));
