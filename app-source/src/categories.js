@@ -1,6 +1,7 @@
 import {createCategoryModel, sortCategories} from './category-model.js';
 import {getLang} from './i18n.js';
 import {resolveCategoryEndpoint} from './category-endpoint.js';
+import {detectGroups,effectiveOrder,toggleChosen,move,payload,normalizeOrder,prefixOf} from './category-groups.js';
 import './categories.css';
 const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eye = hidden => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>${hidden?'<path d="m3 3 18 18"/>':''}</svg>`;
@@ -15,17 +16,74 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     <div class="category-playlists" ${playlists.length<2?'hidden':''}><label for="category-playlist">${tr('الاشتراك','Playlist')}</label><select id="category-playlist" aria-label="${tr('الاشتراك','Playlist')}">${playlists.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
     <div class="category-tabs" role="tablist" aria-label="${tr('نوع المحتوى','Media type')}">${[['live','مباشر','Live'],['vod','أفلام','Movies'],['series','مسلسلات','Series']].map(([type,ar,en],i)=>`<button id="category-tab-${type}" role="tab" aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="category-panel" data-media="${type}">${tr(ar,en)}</button>`).join('')}</div>
     <label class="category-search"><span class="sr-only">${tr('بحث بالفئات','Search categories')}</span><input type="search" placeholder="${tr('ابحث عن فئة…','Search categories…')}" autocomplete="off"></label>
-    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status" dir="auto"></div><div class="category-list"></div></div>
+    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-order"><label class="category-order-switch"><input type="checkbox" class="category-order-toggle"><span>${tr('ترتيب مخصص للفئات','Custom category order')}</span></label><p class="category-order-help" dir="auto">${tr('مطفي = الترتيب الأصلي من السيرفر. اختر مجموعات بالترتيب اللي بدك (بالضغط)، أو حرّك الفئات يدوياً. الترتيب اليدوي المحفوظ بيتعطّل لما تطفي الخيار.','Off = original server order. Tap groups in the order you want, or move categories by hand. Saved manual order is ignored while this is off.')}</p><div class="category-groups" role="group" aria-label="${tr('مجموعات','Groups')}" hidden></div></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status" dir="auto"></div><div class="category-list"></div></div>
     <p class="category-feedback" role="status" aria-live="polite" dir="auto"></p>
     </section>`;
   document.body.append(wrap); const previousOverflow=document.body.style.overflow; document.body.style.overflow='hidden';
   const $=s=>wrap.querySelector(s), list=$('.category-list'), notice=$('.category-notice'), search=$('input[type=search]');
+  const orders=new Map(),drafts=new Map(),orderBusy=new Set();
   let filter='all',media='live', playlist=playlists[0]?.id, generation=0, closed=false, data=[], loading=false;
   const cache=new Map(), nodes=new Map();
   const model=createCategoryModel(async args=> {
     const {data:result,error}=await sb.rpc('admin_set_category_hidden',{p_device_id:device.id,p_playlist_id:args.playlist_id,p_media_type:args.media_type,p_category_id:args.category_id,p_hidden:args.hidden,p_expected_version:args.expected_version,p_provider_generation:args.provider_generation});
     if(error) throw new Error('not_saved'); return result;
   });
+  const scopeKey=()=>JSON.stringify([playlist,media]);
+  const curOrder=()=>orders.get(scopeKey())||normalizeOrder(null);
+  const fb=msg=>{$('.category-feedback').textContent=msg;};
+  async function saveOrder(next){
+    const key=scopeKey(),pid=playlist,type=media,prev=curOrder();
+    if(orderBusy.has(key)||loading)return;
+    orderBusy.add(key);orders.set(key,{...next,version:prev.version});draw();
+    try{
+      const {data:res,error}=await sb.rpc('admin_set_category_order',{p_device_id:device.id,p_playlist_id:pid,p_media_type:type,p_order:payload(next),p_expected_version:prev.version,p_provider_generation:cache.get(key)?.[0]?.provider_generation??null});
+      if(error||!res)throw new Error('not_saved');
+      if(res.status==='saved'){orders.set(key,{...next,version:Number.isInteger(res.version)?res.version:prev.version+1});if(!closed)fb(tr('تم الحفظ تلقائياً','Saved automatically'));}
+      else if(res.status==='conflict'||res.status==='provider_changed'){
+        orders.set(key,prev);
+        if(!closed){fb(tr('تغيّرت الإعدادات من مكان تاني. عم نحدّث.','Settings changed elsewhere. Refreshing.'));cache.clear();nodes.clear();list.replaceChildren();orders.clear();orderBusy.delete(key);load();return;}
+      }else throw new Error('not_saved');
+    }catch{orders.set(key,prev);if(!closed)fb(tr('ما تم الحفظ. رجعنا للترتيب المحفوظ.','Not saved. Restored the saved order.'));}
+    orderBusy.delete(key);if(!closed)draw();
+  }
+  const draftOf=()=>drafts.get(scopeKey())||[];
+  function drawGroups(rows){
+    const box=$('.category-groups'),o=curOrder(),tg=$('.category-order-toggle');
+    tg.checked=o.enabled;tg.disabled=loading||orderBusy.has(scopeKey());
+    const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk:null;
+    box.replaceChildren();box.hidden=loading||!rows.length;if(box.hidden)return;
+    const chosen=o.enabled&&o.mode==='groups'?o.prefixes:[],found=detectGroups(rows),names=new Set(found.map(g=>g.prefix));
+    const all=[...found,...chosen.filter(p=>!names.has(p)).map(p=>({prefix:p,ids:[]}))];
+    const busy=orderBusy.has(scopeKey())||model.isBulk(playlist,media);
+    if(!all.length){const n=document.createElement('p');n.className='category-order-help';n.textContent=tr('ما في مجموعات واضحة بهالقسم.','No clear groups in this section.');box.append(n);return;}
+    for(const g of all){
+      const ids=g.ids.length?g.ids:rows.filter(r=>prefixOf(r.name)===g.prefix).map(r=>r.id),hiddenN=ids.filter(id=>rows.find(r=>r.id===id)?.hidden).length,allHidden=ids.length>0&&hiddenN===ids.length;
+      const rank=chosen.indexOf(g.prefix),row=document.createElement('div');row.className='category-group';
+      const top=document.createElement('button');top.type='button';top.className='category-group-top';top.setAttribute('aria-pressed',String(rank>=0));top.disabled=busy;
+      const nm=document.createElement('bdi');nm.textContent=g.prefix;const ct=document.createElement('small');ct.textContent=String(ids.length);top.append(nm,ct);if(rank>=0){const b=document.createElement('b');b.textContent=String(rank+1);top.append(b);}
+      top.title=tr('للأعلى','Move group to top');top.setAttribute('aria-label',(rank>=0?tr('إلغاء تقديم المجموعة ','Remove from top order ')+g.prefix:tr('تقديم المجموعة للأعلى ','Put group on top ')+g.prefix));
+      top.onclick=()=>{const base=o.enabled&&o.mode==='groups'?o.prefixes:[];saveOrder({enabled:true,mode:'groups',prefixes:toggleChosen(base,g.prefix),ids:[]});};
+      const hb=document.createElement('button');hb.type='button';hb.className='category-group-hide';hb.disabled=busy||!ids.length;hb.textContent=allHidden?tr('إظهار الكل','Show all'):tr('إخفاء الكل','Hide all');
+      hb.setAttribute('aria-label',(allHidden?tr('إظهار كل ','Show all in '):tr('إخفاء كل ','Hide all in '))+g.prefix);
+      hb.onclick=()=>bulkHide(ids,!allHidden,g.prefix);
+      top.dataset.fk='t:'+g.prefix;hb.dataset.fk='h:'+g.prefix;
+      row.append(top,hb);box.append(row);
+    }
+    if(fk){const el=[...box.querySelectorAll('button')].find(b=>b.dataset.fk===fk&&!b.disabled)||box.querySelector('button:not(:disabled)');el?.focus({preventScroll:true});}
+  }
+  async function bulkHide(ids,hidden,label){
+    const pid=playlist,type=media;if(model.isBulk(pid,type)||!ids.length)return;
+    if(!window.confirm(hidden?tr('إخفاء '+ids.length+' فئة من مجموعة '+label+'؟','Hide '+ids.length+' categories in group '+label+'?'):tr('إظهار '+ids.length+' فئة من مجموعة '+label+'؟','Show '+ids.length+' categories in group '+label+'?')))return;
+    fb(tr('عم نحفظ…','Saving…'));
+    const res=await model.setHiddenAll(pid,type,ids,hidden,draw);if(closed||!res)return;
+    if(res.providerChanged){cache.clear();nodes.clear();orders.clear();list.replaceChildren();load();return;}
+    fb(res.failed?tr('تم '+res.done+' من '+res.total+'. ما انحفظ '+res.failed+'، جرّب مرة تانية.','Done '+res.done+' of '+res.total+'. '+res.failed+' not saved, try again.'):tr('تم حفظ '+res.done+' فئة','Saved '+res.done+' categories'));draw();
+  }
+  $('.category-order-toggle').onchange=e=>{
+    const o=curOrder();
+    if(e.target.checked){const d=draftOf();saveOrder({enabled:true,mode:'groups',prefixes:d,ids:[]});}
+    else{drafts.set(scopeKey(),o.mode==='groups'?o.prefixes:[]);saveOrder({enabled:false,mode:'server',prefixes:[],ids:[]});}
+  };
   function close(){closed=true;generation++;wrap.remove();document.body.style.overflow=previousOverflow;prior?.focus();}
   $('.category-close').onclick=close;
   wrap.onclick=e=>{if(e.target===wrap)close();};
@@ -39,9 +97,11 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
   };
   function draw(){
     if(closed)return;
-    const focus=document.activeElement;
+    const focus=document.activeElement,focusMove=focus?.classList?.contains('category-move-btn')?[focus.closest('.category-row')?.dataset.id,focus.dataset.dir]:null;
     const rows=data.map(c=>model.get(playlist,media,c.id)).filter(Boolean);
-    const hidden=rows.filter(c=>c.hidden).map(c=>c.id), sorted=sortCategories(rows,hidden,search.value).filter(r=>filter==='all'||(filter==='hidden')===r.hidden);
+    const hidden=rows.filter(c=>c.hidden).map(c=>c.id),ord=curOrder(),q=search.value.trim().toLocaleLowerCase();
+    const sorted=(ord.enabled?effectiveOrder(rows,ord).filter(r=>r.name.toLocaleLowerCase().includes(q)):sortCategories(rows,hidden,search.value)).filter(r=>filter==='all'||(filter==='hidden')===r.hidden);
+    drawGroups(rows);
     const bulk=model.isBulk(playlist,media);
     wrap.querySelectorAll('.category-chip').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.filter===filter)));
     const sa=$('.category-showall');sa.hidden=loading||!hidden.length;sa.disabled=bulk;sa.setAttribute('aria-busy',String(bulk));
@@ -63,17 +123,28 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
           if(result.providerChanged){cache.clear();nodes.clear();list.replaceChildren();load();return;}
           $('.category-feedback').textContent=result.error?tr('ما تم الحفظ. رجعنا للحالة المحفوظة، جرّب مرة تانية.','Not saved. Restored the saved state. Try again.'):tr('تم الحفظ تلقائياً','Saved automatically');
         };
-        node.append(name,btn);nodes.set(key,node);
+        const mv=document.createElement('span');mv.className='category-move';
+        for(const [dir,glyph,ar,en] of [[-1,'▲','تحريك للأعلى','Move up'],[1,'▼','تحريك للأسفل','Move down']]){
+          const b=document.createElement('button');b.type='button';b.className='category-move-btn';b.textContent=glyph;b.dataset.dir=String(dir);b.setAttribute('aria-label',tr(ar,en)+' '+row.name);
+          b.onclick=()=>{
+            const all=effectiveOrder(data.map(c=>model.get(targetPlaylist,targetMedia,c.id)).filter(Boolean),curOrder()).map(r=>r.id);
+            const vis=[...list.querySelectorAll('.category-row')].map(n=>n.dataset.id),i=vis.indexOf(id),nb=vis[i+dir];if(!nb)return;
+            const a=[...all],x=a.indexOf(id),y=a.indexOf(nb);if(x<0||y<0)return;[a[x],a[y]]=[a[y],a[x]];
+            saveOrder({enabled:true,mode:'manual',prefixes:[],ids:a});
+          };mv.append(b);
+        }
+        node.append(name,mv,btn);nodes.set(key,node);
       }
+      node.dataset.id=row.id;{const mvs=node.querySelector('.category-move');mvs.hidden=!ord.enabled;const ob=orderBusy.has(scopeKey()),bs=mvs.querySelectorAll('button'),pos=sorted.indexOf(row);bs[0].disabled=ob||pos===0;bs[1].disabled=ob||pos===sorted.length-1;}
       node.classList.toggle('is-hidden',row.hidden);node.classList.toggle('is-saving',row.saving);
-      const btn=node.querySelector('button');btn.setAttribute('aria-label',`${row.hidden?tr('إظهار','Show'):tr('إخفاء','Hide')} ${row.name}`);btn.setAttribute('aria-pressed',String(row.hidden));btn.setAttribute('aria-disabled',String(row.saving));btn.setAttribute('aria-busy',String(row.saving));
+      const btn=node.querySelector('.category-eye');btn.setAttribute('aria-label',`${row.hidden?tr('إظهار','Show'):tr('إخفاء','Hide')} ${row.name}`);btn.setAttribute('aria-pressed',String(row.hidden));btn.setAttribute('aria-disabled',String(row.saving));btn.setAttribute('aria-busy',String(row.saving));
       btn.innerHTML=row.saving?'<span class="category-spinner" aria-hidden="true"></span>':eye(row.hidden);
       list.append(node);
     }
     for(const [key,node] of nodes)if(!keep.has(key))node.remove();
     if(!loading&&rows.length&&sorted.length===0){notice.textContent=filter==='hidden'&&!search.value.trim()?tr('ما في فئات مخفية.','No hidden categories.'):tr('ما في نتائج لهالبحث.','No categories match your search.');notice.hidden=false;}
     else if(rows.length){notice.hidden=true;}
-    if(focus && list.contains(focus))focus.focus({preventScroll:true});
+    if(focus && list.contains(focus)){if(focusMove&&focus.disabled){const n=list.querySelector(`[data-id="${focusMove[0]}"] .category-move-btn[data-dir="${focusMove[1]==='-1'?'1':'-1'}"]:not(:disabled)`);(n||focus).focus({preventScroll:true});}else focus.focus({preventScroll:true});}
   }
   async function load(){
     const gen=++generation,pid=playlist,type=media;loading=true;data=[];draw();
@@ -96,7 +167,7 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
         if(typeof result.provider_generation!=='string'||!result.hidden_category_ids||!result.category_versions)throw new Error('not_available');
         const hidden=new Set(result.hidden_category_ids[type]||[]);
         const cats=result.categories.map(c=>({...c,hidden:hidden.has(c.id),version:result.category_versions[type]?.[c.id]??0,provider_generation:result.provider_generation}));
-        cache.set(cacheKey,cats);model.seed(pid,type,cats);
+        cache.set(cacheKey,cats);model.seed(pid,type,cats);orders.set(JSON.stringify([pid,type]),normalizeOrder(result.category_order?.[type]));
       }
       if(closed||gen!==generation)return;
       data=cache.get(cacheKey);loading=false;

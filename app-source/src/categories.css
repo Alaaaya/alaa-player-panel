@@ -27,3 +27,16 @@
 .category-row.is-hidden{border-inline-start:4px solid var(--saffron);opacity:.85}.category-row.is-hidden .category-name{text-decoration:line-through;text-decoration-thickness:1px}
 
 .category-notice,.category-feedback,.category-device{unicode-bidi:plaintext}.category-feedback{text-align:start}
+
+.category-order{margin:4px 0 10px;padding:12px 14px;background:var(--ink);border-radius:14px}
+.category-order-switch{display:flex;align-items:center;gap:12px;min-height:44px;font-size:15px;cursor:pointer;direction:ltr}.category-order-switch input{width:22px;height:22px;accent-color:var(--saffron)}
+.category-order-help{font-size:12px;line-height:1.7;color:var(--muted);margin:4px 0 8px;unicode-bidi:plaintext;text-align:start}
+.category-groups{display:flex;flex-wrap:wrap;gap:8px;direction:ltr;max-height:132px;overflow:auto}.category-groups[hidden]{display:none}
+.category-group{display:inline-flex;border-radius:12px;overflow:hidden;background:var(--ink3)}
+.category-group button{min-height:44px;padding:6px 12px;font-size:13px;color:var(--cream);touch-action:manipulation}
+.category-group-top{display:inline-flex;align-items:center;gap:6px;font-weight:700}.category-group-top small{color:var(--muted);font-weight:400}.category-group-top b{display:grid;place-items:center;min-width:22px;height:22px;border-radius:11px;background:var(--saffron);color:var(--ink);font-size:12px}
+.category-group-top[aria-pressed=true]{background:#0003;color:var(--saffron)}.category-group-hide{color:var(--muted);border-inline-start:1px solid var(--line)}
+.category-group button:disabled,.category-move-btn:disabled{opacity:.45;cursor:default}
+.category-group button:focus-visible,.category-move-btn:focus-visible,.category-order-switch input:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+.category-move{display:flex;flex-direction:column;gap:2px;flex-shrink:0}.category-move[hidden]{display:none}.category-move-btn{width:44px;height:30px;border-radius:8px;background:var(--ink);color:var(--saffron);font-size:12px;touch-action:manipulation}
+.category-row .category-name{flex:1}
