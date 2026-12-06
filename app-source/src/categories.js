@@ -16,7 +16,7 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
     <div class="category-playlists" ${playlists.length<2?'hidden':''}><label for="category-playlist">${tr('الاشتراك','Playlist')}</label><select id="category-playlist" aria-label="${tr('الاشتراك','Playlist')}">${playlists.map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div>
     <div class="category-tabs" role="tablist" aria-label="${tr('نوع المحتوى','Media type')}">${[['live','مباشر','Live'],['vod','أفلام','Movies'],['series','مسلسلات','Series']].map(([type,ar,en],i)=>`<button id="category-tab-${type}" role="tab" aria-selected="${i===0}" tabindex="${i===0?0:-1}" aria-controls="category-panel" data-media="${type}">${tr(ar,en)}</button>`).join('')}</div>
     <label class="category-search"><span class="sr-only">${tr('بحث بالفئات','Search categories')}</span><input type="search" placeholder="${tr('ابحث عن فئة…','Search categories…')}" autocomplete="off"></label>
-    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-order"><label class="category-order-switch"><input type="checkbox" class="category-order-toggle"><span>${tr('ترتيب مخصص للفئات','Custom category order')}</span></label><p class="category-order-help" dir="auto">${tr('مطفي = الترتيب الأصلي من السيرفر. اختر مجموعات بالترتيب اللي بدك (بالضغط)، أو حرّك الفئات يدوياً. الترتيب اليدوي المحفوظ بيتعطّل لما تطفي الخيار.','Off = original server order. Tap groups in the order you want, or move categories by hand. Saved manual order is ignored while this is off.')}</p><div class="category-groups" role="group" aria-label="${tr('مجموعات','Groups')}" hidden></div></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status" dir="auto"></div><div class="category-list"></div></div>
+    <div class="category-toolbar"><div class="category-filters" role="group" aria-label="${tr('تصفية الفئات','Filter categories')}">${[['all','الكل','All'],['hidden','المخفية','Hidden'],['visible','الظاهرة','Visible']].map(([f,ar,en],i)=>`<button type="button" class="category-chip" data-filter="${f}" aria-pressed="${i===0}">${tr(ar,en)}</button>`).join('')}</div><button type="button" class="category-showall" hidden>${tr('إظهار الكل','Show all')}</button></div><div class="category-order"><label class="category-order-switch"><input type="checkbox" class="category-order-toggle"><span>${tr('ترتيب مخصص للفئات','Custom category order')}</span></label><p class="category-order-help" dir="auto">${tr('مطفي = الترتيب الأصلي من السيرفر. اختر مجموعات بالترتيب اللي بدك (بالضغط)، أو حرّك الفئات يدوياً. الترتيب اليدوي المحفوظ بيتعطّل لما تطفي الخيار.','Off = original server order. Tap groups in the order you want, or move categories by hand. Saved manual order is ignored while this is off.')}</p><div class="category-selected" hidden></div><div class="category-groups" role="group" aria-label="${tr('مجموعات','Groups')}" hidden></div></div><div class="category-summary" aria-live="polite"></div><div class="category-panel" id="category-panel" role="tabpanel" aria-labelledby="category-tab-live" tabindex="0"><div class="category-notice" role="status" dir="auto"></div><div class="category-list"></div></div>
     <p class="category-feedback" role="status" aria-live="polite" dir="auto"></p>
     </section>`;
   document.body.append(wrap); const previousOverflow=document.body.style.overflow; document.body.style.overflow='hidden';
@@ -32,53 +32,76 @@ export function openCategories({sb,device,playlists,apiBase=import.meta.env.VITE
   const curOrder=()=>orders.get(scopeKey())||normalizeOrder(null);
   const fb=msg=>{$('.category-feedback').textContent=msg;};
   async function saveOrder(next){
-    const key=scopeKey(),pid=playlist,type=media,prev=curOrder();
+    const key=scopeKey(),pid=playlist,type=media,prev=curOrder(),same=()=>!closed&&key===scopeKey();
     if(orderBusy.has(key)||loading)return;
+    const gen=cache.get(JSON.stringify([pid,type]))?.[0]?.provider_generation??null;
     orderBusy.add(key);orders.set(key,{...next,version:prev.version});draw();
+    let reload=false;
     try{
-      const {data:res,error}=await sb.rpc('admin_set_category_order',{p_device_id:device.id,p_playlist_id:pid,p_media_type:type,p_order:payload(next),p_expected_version:prev.version,p_provider_generation:cache.get(key)?.[0]?.provider_generation??null});
+      const {data:res,error}=await sb.rpc('admin_set_category_order',{p_device_id:device.id,p_playlist_id:pid,p_media_type:type,p_order:payload(next),p_expected_version:prev.version,p_provider_generation:gen});
       if(error||!res)throw new Error('not_saved');
-      if(res.status==='saved'){orders.set(key,{...next,version:Number.isInteger(res.version)?res.version:prev.version+1});if(!closed)fb(tr('تم الحفظ تلقائياً','Saved automatically'));}
-      else if(res.status==='conflict'||res.status==='provider_changed'){
-        orders.set(key,prev);
-        if(!closed){fb(tr('تغيّرت الإعدادات من مكان تاني. عم نحدّث.','Settings changed elsewhere. Refreshing.'));cache.clear();nodes.clear();list.replaceChildren();orders.clear();orderBusy.delete(key);load();return;}
+      if(res.status==='saved'&&res.order){orders.set(key,normalizeOrder(res.order));if(same())fb(tr('تم الحفظ تلقائياً','Saved automatically'));}
+      else if(res.status==='conflict'){
+        if(res.order)orders.set(key,normalizeOrder(res.order));else{orders.set(key,prev);reload=true;}
+        if(same())fb(tr('تغيّرت الإعدادات من مكان تاني. عرضنا النسخة المحفوظة.','Settings changed elsewhere. Showing the saved version.'));
+      }else if(res.status==='provider_changed'){
+        for(const k of [...cache.keys()])if(JSON.parse(k)[0]===pid)cache.delete(k);
+        for(const k of [...orders.keys()])if(JSON.parse(k)[0]===pid)orders.delete(k);
+        for(const k of [...nodes.keys()])if(JSON.parse(k)[0]===pid){nodes.get(k).remove();nodes.delete(k);}
+        reload=true;if(same())fb(tr('تغيّر السيرفر. عم نحدّث.','The server changed. Refreshing.'));
       }else throw new Error('not_saved');
-    }catch{orders.set(key,prev);if(!closed)fb(tr('ما تم الحفظ. رجعنا للترتيب المحفوظ.','Not saved. Restored the saved order.'));}
-    orderBusy.delete(key);if(!closed)draw();
+    }catch{orders.set(key,prev);if(same())fb(tr('ما تم الحفظ. رجعنا للترتيب المحفوظ.','Not saved. Restored the saved order.'));}
+    orderBusy.delete(key);
+    if(!same())return;
+    if(reload){cache.delete(JSON.stringify([pid,type]));load();return;}
+    draw();
   }
   const draftOf=()=>drafts.get(scopeKey())||[];
+  const modeBase=o=>o.enabled&&o.mode==='groups'?o.prefixes:[];
+  const setPrefixes=pf=>saveOrder({enabled:true,mode:'groups',prefixes:pf.slice(0,128),ids:[]});
   function drawGroups(rows){
-    const box=$('.category-groups'),o=curOrder(),tg=$('.category-order-toggle');
+    const box=$('.category-groups'),o=curOrder(),tg=$('.category-order-toggle'),sel=$('.category-selected');
+    const fk=(box.contains(document.activeElement)||sel.contains(document.activeElement))?document.activeElement.dataset.fk:null;
     tg.checked=o.enabled;tg.disabled=loading||orderBusy.has(scopeKey());
-    const fk=box.contains(document.activeElement)?document.activeElement.dataset.fk:null;
-    box.replaceChildren();box.hidden=loading||!rows.length;if(box.hidden)return;
-    const chosen=o.enabled&&o.mode==='groups'?o.prefixes:[],found=detectGroups(rows),names=new Set(found.map(g=>g.prefix));
-    const all=[...found,...chosen.filter(p=>!names.has(p)).map(p=>({prefix:p,ids:[]}))];
-    const busy=orderBusy.has(scopeKey())||model.isBulk(playlist,media);
+    box.replaceChildren();sel.replaceChildren();const off=loading||!rows.length||!o.enabled&&false;box.hidden=loading||!rows.length;sel.hidden=box.hidden||!o.enabled;
+    if(box.hidden)return;
+    const busy=orderBusy.has(scopeKey())||model.isBulk(playlist,media),chosen=modeBase(o),found=detectGroups(rows),names=new Set(found.map(g=>g.prefix));
+    const mk=(cls,text,fkey,label,fn,dis)=>{const x=document.createElement('button');x.type='button';x.className=cls;x.textContent=text;x.dataset.fk=fkey;if(label)x.setAttribute('aria-label',label);x.disabled=!!dis||busy;if(fn)x.onclick=fn;return x;};
+    if(o.enabled){
+      const hd=document.createElement('p');hd.className='category-order-help';hd.textContent=o.mode==='manual'?tr('الترتيب اليدوي فعّال. اختيار مجموعة بيرجع للترتيب بالمجموعات.','Manual order is active. Picking a group switches to group order.'):chosen.length?tr('ترتيب المجموعات المختارة (الأول بالأعلى)','Chosen group order (first is on top)'):tr('ما اخترت مجموعات بعد. اضغط «للأعلى» على المجموعة.','No groups chosen yet. Tap "To top" on a group.');
+      sel.append(hd);
+      chosen.forEach((pf,i)=>{
+        const c=document.createElement('div');c.className='category-sel';c.setAttribute('role','group');c.setAttribute('aria-label',pf);
+        const n=document.createElement('bdi');n.textContent=(i+1)+'. '+pf;
+        const mv=(d2,g,ar,en)=>mk('category-sel-btn',g,'m'+d2+':'+pf,tr(ar,en)+' '+pf,()=>{const a=[...chosen],j=i+d2;[a[i],a[j]]=[a[j],a[i]];setPrefixes(a);},i+d2<0||i+d2>=chosen.length);
+        c.append(n,mv(-1,'◀',' تقديم','Move earlier'),mv(1,'▶','تأخير','Move later'),mk('category-sel-btn','✕','x:'+pf,tr('إزالة ','Remove ')+pf,()=>setPrefixes(chosen.filter(x=>x!==pf))));
+        sel.append(c);
+      });
+      sel.append(mk('category-suggest',tr('اقتراح: AR ثم DE','Suggest: AR then DE'),'suggest',null,()=>setPrefixes(['AR','DE']),chosen.join()==='AR,DE'));
+    }
+    const all=[...found,...chosen.filter(p2=>!names.has(p2)).map(p2=>({prefix:p2,ids:[]}))];
     if(!all.length){const n=document.createElement('p');n.className='category-order-help';n.textContent=tr('ما في مجموعات واضحة بهالقسم.','No clear groups in this section.');box.append(n);return;}
     const LIMIT=12,shown=showAllGroups?all:all.filter((g,i)=>i<LIMIT||chosen.includes(g.prefix));
     for(const g of shown){
-      const ids=g.ids.length?g.ids:rows.filter(r=>prefixOf(r.name)===g.prefix).map(r=>r.id),hiddenN=ids.filter(id=>rows.find(r=>r.id===id)?.hidden).length,allHidden=ids.length>0&&hiddenN===ids.length;
-      const rank=chosen.indexOf(g.prefix),row=document.createElement('div');row.className='category-group';
-      const top=document.createElement('button');top.type='button';top.className='category-group-top';top.setAttribute('aria-pressed',String(rank>=0));top.disabled=busy;
-      const nm=document.createElement('bdi');nm.textContent=g.prefix;const ct=document.createElement('small');ct.textContent=String(ids.length);top.append(nm,ct);if(rank>=0){const b=document.createElement('b');b.textContent=String(rank+1);top.append(b);}
-      top.title=tr('للأعلى','Move group to top');top.setAttribute('aria-label',(rank>=0?tr('إلغاء تقديم المجموعة ','Remove from top order ')+g.prefix:tr('تقديم المجموعة للأعلى ','Put group on top ')+g.prefix));
-      top.onclick=()=>{const base=o.enabled&&o.mode==='groups'?o.prefixes:[];saveOrder({enabled:true,mode:'groups',prefixes:toggleChosen(base,g.prefix),ids:[]});};
-      const hb=document.createElement('button');hb.type='button';hb.className='category-group-hide';hb.disabled=busy||!ids.length;hb.textContent=allHidden?tr('إظهار الكل','Show all'):tr('إخفاء الكل','Hide all');
-      hb.setAttribute('aria-label',(allHidden?tr('إظهار كل ','Show all in '):tr('إخفاء كل ','Hide all in '))+g.prefix);
-      hb.onclick=()=>bulkHide(ids,!allHidden,g.prefix);
-      top.dataset.fk='t:'+g.prefix;hb.dataset.fk='h:'+g.prefix;
-      row.append(top,hb);box.append(row);
+      const ids=rows.filter(r=>prefixOf(r.name)===g.prefix).map(r=>r.id),hid=ids.filter(id=>rows.find(r=>r.id===id)?.hidden),vis=ids.length-hid.length;
+      const rank=chosen.indexOf(g.prefix),row=document.createElement('div');row.className='category-group';row.setAttribute('role','group');row.setAttribute('aria-label',g.prefix);
+      const nm=document.createElement('span');nm.className='category-group-name';const bd=document.createElement('bdi');bd.textContent=g.prefix;const ct=document.createElement('small');ct.textContent=String(ids.length);nm.append(bd,ct);
+      row.append(nm,
+        mk('category-group-top',rank>=0?'✓ '+(rank+1):tr('للأعلى','To top'),'t:'+g.prefix,(rank>=0?tr('مختارة، رقم ','Chosen, position ')+(rank+1)+' ':tr('للأعلى ','Put on top ')+'')+g.prefix,()=>setPrefixes([...modeBase(curOrder()),g.prefix]),rank>=0||chosen.length>=128),
+        mk('category-group-hide',tr('إخفاء الكل','Hide all'),'h:'+g.prefix,tr('إخفاء الكل ','Hide all ')+g.prefix,()=>bulkHide(ids,true,g.prefix),!vis),
+        mk('category-group-show',tr('إظهار الكل','Show all'),'s:'+g.prefix,tr('إظهار الكل ','Show all ')+g.prefix,()=>bulkHide(ids,false,g.prefix),!hid.length));
+      box.append(row);
     }
-    if(all.length>shown.length||showAllGroups&&all.length>LIMIT){const m=document.createElement('button');m.type='button';m.className='category-group-more';m.dataset.fk='more';m.textContent=showAllGroups?tr('أقل','Show fewer'):tr('كل المجموعات ('+all.length+')','All groups ('+all.length+')');m.setAttribute('aria-expanded',String(showAllGroups));m.onclick=()=>{showAllGroups=!showAllGroups;draw();};box.append(m);}
-    if(fk){const el=[...box.querySelectorAll('button')].find(b=>b.dataset.fk===fk&&!b.disabled)||box.querySelector('button:not(:disabled)');el?.focus({preventScroll:true});}
+    if(all.length>shown.length||showAllGroups&&all.length>LIMIT){box.append(mk('category-group-more',showAllGroups?tr('أقل','Show fewer'):tr('كل المجموعات ('+all.length+')','All groups ('+all.length+')'),'more',null,()=>{showAllGroups=!showAllGroups;draw();},false));box.lastChild.disabled=false;box.lastChild.setAttribute('aria-expanded',String(showAllGroups));}
+    if(fk){const el=[...wrap.querySelectorAll('.category-order [data-fk]')].find(b=>b.dataset.fk===fk&&!b.disabled)||box.querySelector('button:not(:disabled)');el?.focus({preventScroll:true});}
   }
   async function bulkHide(ids,hidden,label){
     const pid=playlist,type=media;if(model.isBulk(pid,type)||!ids.length)return;
     if(!window.confirm(hidden?tr('إخفاء '+ids.length+' فئة من مجموعة '+label+'؟','Hide '+ids.length+' categories in group '+label+'?'):tr('إظهار '+ids.length+' فئة من مجموعة '+label+'؟','Show '+ids.length+' categories in group '+label+'?')))return;
     fb(tr('عم نحفظ…','Saving…'));
     const res=await model.setHiddenAll(pid,type,ids,hidden,draw);if(closed||!res)return;
-    if(res.providerChanged){cache.clear();nodes.clear();orders.clear();list.replaceChildren();load();return;}
+    if(res.providerChanged){for(const k of [...cache.keys()])if(JSON.parse(k)[0]===pid)cache.delete(k);for(const k of [...orders.keys()])if(JSON.parse(k)[0]===pid)orders.delete(k);for(const [k,nd] of [...nodes])if(JSON.parse(k)[0]===pid){nd.remove();nodes.delete(k);}if(playlist===pid)load();return;}
+    if(pid!==playlist||type!==media)return;
     fb(res.failed?tr('تم '+res.done+' من '+res.total+'. ما انحفظ '+res.failed+'، جرّب مرة تانية.','Done '+res.done+' of '+res.total+'. '+res.failed+' not saved, try again.'):tr('تم حفظ '+res.done+' فئة','Saved '+res.done+' categories'));draw();
   }
   $('.category-order-toggle').onchange=e=>{

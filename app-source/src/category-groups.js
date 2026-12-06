@@ -30,7 +30,7 @@ export function normalizeOrder(v){
   const off={enabled:false,mode:'server',prefixes:[],ids:[],version:Number.isSafeInteger(v?.version)&&v.version>=0?v.version:0};
   if(!v||typeof v!=='object'||v.enabled!==true||(v.mode!=='groups'&&v.mode!=='manual'))return off;
   const prefixes=Array.isArray(v.prefixes)?v.prefixes:[],ids=Array.isArray(v.ids)?v.ids:[];
-  if(prefixes.length>100||ids.length>10000||!prefixes.every(canon)||new Set(prefixes).size!==prefixes.length)return off;
+  if(prefixes.length>128||ids.length>10000||!prefixes.every(canon)||new Set(prefixes).size!==prefixes.length)return off;
   if(!ids.every(x=>typeof x==='string'&&/^\d{1,64}$/.test(x))||new Set(ids).size!==ids.length)return off;
   if(v.mode==='groups'?ids.length>0:prefixes.length>0)return off;
   return {enabled:true,mode:v.mode,prefixes,ids,version:off.version};
