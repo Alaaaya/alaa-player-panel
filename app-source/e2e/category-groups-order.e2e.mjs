@@ -13,17 +13,18 @@ const port=45319+Math.floor(Math.random()*600);
 const server=spawn('npx',['vite','preview','--outDir',out,'--port',String(port),'--strictPort'],{cwd:root,env,stdio:['ignore','pipe','pipe'],detached:true});
 await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('preview timeout')),15000);server.stdout.on('data',d=>{if(d.toString().includes('Local:')){clearTimeout(timer);resolve();}});server.on('error',reject);server.on('exit',code=>reject(new Error('preview exited '+code)));});
 const browser=await chromium.launch({executablePath:'/opt/hako/bin/google-chrome',args:['--no-sandbox']});
-const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+const ctx=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce',hasTouch:true,serviceWorkers:'block'});
 const session={access_token:'fixture',refresh_token:'fixture',token_type:'bearer',expires_in:3600,expires_at:Math.floor(Date.now()/1000)+3600,user:{id:'u-1',email:'fixture@example.invalid',aud:'authenticated'}};
 await ctx.addInitScript(s=>{localStorage.setItem('lang','ar');localStorage.setItem('theme','classic');localStorage.setItem('sb-mock-backend-auth-token',JSON.stringify(s));},session);
 const dev={id:'00000000-0000-0000-0000-000000000001',device_code:'A1B2C3D4E5F6',model:'Fixture TV',customer:'تلفزيون تجريبي',active:true,app_type:'universe',created_at:'2026-01-01T00:00:00Z',playlists:[{count:2}]};
 const dev2={...dev,id:'00000000-0000-0000-0000-000000000004',device_code:'B2C3D4E5F6A7',customer:'غرفة ثانية'};
 let devices=[dev,dev2],deleteFailure=false;
 const pl1='00000000-0000-0000-0000-000000000002',pl2='00000000-0000-0000-0000-000000000003',pg='00000000-0000-0000-0000-000000000099';
-const playlists=[pl1,pl2].map((id,i)=>({id,device_id:dev.id,name:'اشتراك '+(i+1),type:'xtream',server:'https://provider.invalid',username:'fixture',password:'fixture'}));
+const playlists=[pl1,pl2].map((id,i)=>({id,device_id:dev.id,name:'اشتراك طويل جدا لعائلة رضوان غرفة المعيشة الرئيسية عالية الدقة نسخة '+(i+1),type:'xtream',server:'https://provider.invalid',username:'fixture',password:'fixture'}));
 const groups=[{id:'9',name:'DE | Sport'},{id:'007',name:'AR | News'},{id:'8',name:'ART | Films'},{id:'11',name:'AL | One'},{id:'2',name:'AR | Sport'},{id:'4',name:'DE | News'},{id:'6',name:'Other'}];
 const other=[{id:'007',name:'AR | Other scope'},{id:'8',name:'DE | Other scope'},{id:'9',name:'AL | Other scope'}];
 const key=(p,m)=>JSON.stringify([p,m]), leafkey=(p,m,id)=>JSON.stringify([p,m,id]);
+let groupsOverride=null;
 let orders=new Map(),leaves=new Map(),writes=[],requests=[],blocked=[],saveMode='ok',failLeaf='',opaque=false,hold=null;
 function snapshot(p){
  const hidden={live:[],vod:[],series:[]},versions={live:{},vod:{},series:{}},order={live:null,vod:null,series:null};
@@ -32,7 +33,7 @@ function snapshot(p){
  return {hidden_category_ids:hidden,category_versions:versions,category_order:order};
 }
 const ok=(route,body,status=200)=>route.fulfill({status,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(body)});
-await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.hostname==='localhost'||u.hostname==='127.0.0.1')return route.continue();if(u.hostname==='fonts.googleapis.com'||u.hostname==='fonts.gstatic.com')return route.fulfill({status:200,body:''});blocked.push(route.request().url());return route.abort();});
+await ctx.route('**/*',route=>{const u=new URL(route.request().url());if(u.hostname==='localhost'&&u.port===String(port)&&['GET','HEAD'].includes(route.request().method()))return route.continue();if(u.hostname==='fonts.googleapis.com'||u.hostname==='fonts.gstatic.com')return route.fulfill({status:200,body:''});blocked.push(route.request().url());return route.abort();});
 await ctx.route('https://mock-backend.test/**',async route=>{
  const req=route.request(),u=new URL(req.url());if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}});
  if(u.pathname.includes('/admins'))return ok(route,{user_id:'u-1'});
@@ -62,7 +63,7 @@ await ctx.route('https://mock-backend.test/**',async route=>{
 await ctx.route('https://mock-categories.test/**',async route=>{
  const req=route.request();if(req.method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*'}});
  const b=req.postDataJSON();requests.push(b);assert.equal(b.device_id,dev.id);
- let data=b.playlist_id===pl1&&b.media_type==='live'?groups:other;
+ let data=b.playlist_id===pl1&&b.media_type==='live'?(groupsOverride??groups):other;
  if(opaque)data=data.map((x,i)=>i===1?{...x,id:'opaque007'}:x);
  return ok(route,{status:'ok',playlist_id:b.playlist_id,media_type:b.media_type,provider_generation:pg,...snapshot(b.playlist_id),categories:data});
 });
@@ -81,6 +82,11 @@ const hide=p=>group(p).locator('.category-group-hide');
 async function settled(){await page.waitForFunction(()=>!document.querySelector('.category-order-toggle')?.disabled,{timeout:5000});}
 async function tickTop(p){await top(p).click();await settled();}
 async function tab(m){await page.locator('[data-media='+m+']').click();await page.locator('.category-row').first().waitFor();}
+
+const deviceCard=id=>page.locator('.dev-wrap').filter({has:page.locator('.swipe-del[data-delete-device="'+id+'"]')});
+async function openDeviceList(extra=[]){devices=[dev,dev2,...extra];writes=[];deleteFailure=false;await page.goto('http://localhost:'+port+'/admin/?test='+ ++nonce+'#/devices');await deviceCard(dev.id).waitFor();}
+async function touchDrag(locator,dx,dy){await locator.scrollIntoViewIfNeeded();const b=await locator.boundingBox();assert.ok(b);const x=b.x+b.width*.72,y=b.y+b.height*.5,cdp=await ctx.newCDPSession(page);await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y,id:1}]});for(let i=1;i<=8;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx*i/8,y:y+dy*i/8,id:1}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach();}
+async function reveal(id=dev.id){const card=deviceCard(id);await touchDrag(card.locator('.swipe-front'),-130,0);await card.evaluate(e=>{if(!e.classList.contains('open'))throw Error('swipe did not open')});return card.locator('.swipe-del');}
 const original=['9','007','8','11','2','4','6'];
 try{
  await scenario('group detection singleton and AR ART boundaries',async()=>{await fresh();for(const p of ['AL','AR','ART','DE'])assert.equal(await group(p).count(),1,p);assert.equal(await group('AL').locator('.category-group-name small').textContent(),'1');assert.equal(await group('AR').locator('.category-group-name small').textContent(),'2');assert.equal(await group('ART').locator('.category-group-name small').textContent(),'1');assert.deepEqual(await rows(),original);});
@@ -109,27 +115,46 @@ try{
  });
  await scenario('mobile 390x844 category rows reachable with AR DE chosen',async()=>{await fresh();await page.setViewportSize({width:390,height:844});await page.locator('.category-order-toggle').check();await tickTop('AR');await tickTop('DE');
   const m=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),d=r('.category-dialog'),pn=r('.category-panel'),o=r('.category-order'),cb=r('.category-order-toggle');return {dBottom:d.bottom,pBottom:pn.bottom,pH:pn.height,pTop:pn.top,oH:o.height,vh:innerHeight,cbW:cb.width,cbH:cb.height,row:!!document.querySelector('.category-row')}});
-  assert.ok(m.pBottom<=m.dBottom+1,JSON.stringify(m));assert.ok(m.pH>=100,JSON.stringify(m));assert.ok(m.oH<=0.25*m.vh+1,JSON.stringify(m));assert.ok(m.cbW<=24&&m.cbH<=24,JSON.stringify(m));assert.ok(m.row);
+  assert.ok(m.pBottom<=m.dBottom+1,JSON.stringify(m));assert.ok(m.pH>=100,JSON.stringify(m));assert.ok(m.oH<=0.25*m.vh+1,JSON.stringify(m));assert.ok(m.cbW<=24&&m.cbH<=24,JSON.stringify(m));assert.ok(m.oH>=120,JSON.stringify(m));assert.ok(await page.evaluate(()=>{const g=document.querySelector('.category-groups').getBoundingClientRect(),o=document.querySelector('.category-order').getBoundingClientRect();return g.height>=40&&g.top>=o.top-1}));assert.ok(m.row);
   await page.locator('.category-row').first().scrollIntoViewIfNeeded();assert.equal(await page.locator('.category-row').first().isVisible(),true);
   await page.screenshot({path:dir+'/mobile-category-ardeb.png'});});
- await scenario('card delete cancel, code check, no navigation or mutation',async()=>{
-   devices=[dev,dev2];writes=[];deleteFailure=false;
-   await page.goto('http://localhost:'+port+'/admin/?test='+ ++nonce+'#/devices');
-   const button=page.locator('.dev-trash[data-delete-device="'+dev.id+'"]');await button.waitFor();
-   assert.equal(await button.evaluate(e=>e.closest('a')),null);assert.equal(await button.evaluate(e=>e.tagName),'BUTTON');assert.match(await button.getAttribute('aria-label'),new RegExp(dev.device_code));
-   await button.click();await page.locator('#del-form').waitFor();assert.equal(new URL(page.url()).hash,'#/devices');
-   assert.equal(await page.locator('.del-name').textContent(),dev.customer);assert.equal(await page.locator('.del-code').textContent(),dev.device_code);
-   await page.locator('#del-form input').fill('WRONG');assert.equal(await page.locator('#del-form button.danger').isDisabled(),true);assert.deepEqual(writes.filter(x=>x.kind==='delete'),[]);
-   await page.screenshot({path:dir+'/mobile-delete-confirm.png'});await page.locator('#del-form [data-close]').click();await page.locator('#del-form').waitFor({state:'detached'});assert.equal(await page.locator('#del-form').count(),0);assert.deepEqual(writes.filter(x=>x.kind==='delete'),[]);assert.equal(new URL(page.url()).hash,'#/devices');
+
+
+ await scenario('large provider long name mobile group controls and rows reachable',async()=>{
+   const priorCustomer=dev.customer,priorName=playlists[0].name;
+   try{
+     dev.customer='تلفزيون مزود أسماء عربية طويلة للغاية '.repeat(5);playlists[0].name='اشتراك طويل لمزود يحتوي على اسم طويل جداً '.repeat(6);
+     groupsOverride=Array.from({length:90},(_,i)=>({id:String(10000+i),name:'G'+i+' | Long Provider Category '+i}));
+     await page.setViewportSize({width:390,height:844});await fresh();
+     const order=page.locator('.category-order'),checkbox=page.locator('.category-order-toggle');await checkbox.scrollIntoViewIfNeeded();
+     const metrics=await page.evaluate(()=>{const r=s=>document.querySelector(s).getBoundingClientRect(),o=r('.category-order'),c=r('.category-order-toggle'),p=r('.category-panel'),d=r('.category-dialog');return {oh:o.height,ot:o.top,ob:o.bottom,ct:c.top,cb:c.bottom,ph:p.height,dt:d.top,db:d.bottom,view:innerHeight};});
+     assert.ok(metrics.oh>=120,JSON.stringify(metrics));assert.ok(metrics.ph>=100,JSON.stringify(metrics));assert.ok(metrics.ct>=metrics.ot-1&&metrics.cb<=metrics.ob+1,JSON.stringify(metrics));assert.ok(metrics.ct>=metrics.dt-1&&metrics.cb<=metrics.db+1&&metrics.ct>=0&&metrics.cb<=metrics.view,JSON.stringify(metrics));
+     assert.equal(await group('G89').count(),1);await top('G89').scrollIntoViewIfNeeded();await top('G89').click();await settled();assert.deepEqual(orders.get(key(pl1,'live')).prefixes,['G89']);await page.screenshot({path:dir+'/mobile-many-groups.png'});
+     const row=page.locator('.category-row').first();await row.scrollIntoViewIfNeeded();assert.equal(await row.isVisible(),true);const rect=await row.boundingBox();assert.ok(rect.y>=0&&rect.y+Math.min(rect.height,40)<=844,JSON.stringify(rect));await page.screenshot({path:dir+'/mobile-many-rows.png'});
+   }finally{dev.customer=priorCustomer;playlists[0].name=priorName;groupsOverride=null;}
  });
- await scenario('card delete failure and confirmed exact target',async()=>{
-   devices=[dev,dev2];writes=[];deleteFailure=true;
-   await page.goto('http://localhost:'+port+'/admin/?test='+ ++nonce+'#/devices');
-   const button=page.locator('.dev-trash[data-delete-device="'+dev.id+'"]');await button.click();await page.locator('#del-form input').fill(dev.device_code);await page.locator('#del-form button.danger').click();
-   await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.length>0);
-   assert.deepEqual(writes.filter(x=>x.kind==='delete'),[{kind:'delete',p_device_id:dev.id}]);assert.equal(devices.length,2);assert.equal(await button.isVisible(),true);assert.equal(new URL(page.url()).hash,'#/devices');
-   deleteFailure=false;await button.click();await page.locator('#del-form input').fill(dev.device_code);await page.locator('#del-form button.danger').click();await page.locator('.dev-trash[data-delete-device="'+dev.id+'"]').waitFor({state:'detached'});
-   assert.deepEqual(writes.filter(x=>x.kind==='delete'),[{kind:'delete',p_device_id:dev.id},{kind:'delete',p_device_id:dev.id}]);assert.deepEqual(devices.map(d=>d.id),[dev2.id]);assert.equal(await page.locator('.dev-trash[data-delete-device="'+dev2.id+'"]').count(),1);assert.equal(new URL(page.url()).hash,'#/devices');
+ await scenario('swipe left reveals delete then cancel without writes or navigation',async()=>{
+   await openDeviceList();const card=deviceCard(dev.id),button=card.locator('.swipe-del');
+   assert.equal(await card.evaluate(e=>e.classList.contains('open')),false);assert.equal(await button.getAttribute('tabindex'),'-1');assert.equal(await button.evaluate(e=>e.closest('a')),null);
+   await reveal();assert.equal(new URL(page.url()).hash,'#/devices');assert.equal(await button.textContent(),'حذف');assert.match(await button.getAttribute('aria-label'),new RegExp(dev.device_code));assert.equal(await button.getAttribute('tabindex'),null);
+   await page.screenshot({path:dir+'/mobile-swipe-revealed.png'});await button.click();await page.locator('#del-form').waitFor();assert.equal(await page.locator('.del-name').textContent(),dev.customer);assert.equal(await page.locator('.del-code').textContent(),dev.device_code);
+   await page.locator('#del-form input').fill('WRONG');assert.equal(await page.locator('#del-form button.danger').isDisabled(),true);
+   await page.locator('#del-form [data-close]').click();await page.locator('#del-form').waitFor({state:'detached'});assert.deepEqual(writes.filter(x=>x.kind==='delete'),[]);assert.equal(new URL(page.url()).hash,'#/devices');
+ });
+ await scenario('swipe delete failure and confirmed exact target',async()=>{
+   await openDeviceList();deleteFailure=true;let button=await reveal();await button.click();await page.locator('#del-form input').fill(dev.device_code);await page.locator('#del-form button.danger').click();
+   await page.waitForFunction(()=>document.querySelector('#toast')?.textContent.length>0);await page.locator('#del-form').waitFor({state:'detached'});assert.deepEqual(writes.filter(x=>x.kind==='delete'),[{kind:'delete',p_device_id:dev.id}]);assert.equal(devices.length,2);assert.equal(new URL(page.url()).hash,'#/devices');
+   deleteFailure=false;button=await reveal();await button.click();await page.locator('#del-form input').fill(dev.device_code);await page.locator('#del-form button.danger').click();await deviceCard(dev.id).waitFor({state:'detached'});
+   assert.deepEqual(writes.filter(x=>x.kind==='delete'),[{kind:'delete',p_device_id:dev.id},{kind:'delete',p_device_id:dev.id}]);assert.deepEqual(devices.map(d=>d.id),[dev2.id]);assert.equal(await deviceCard(dev2.id).count(),1);
+ });
+ await scenario('touch vertical scroll works and tap navigates normally',async()=>{
+   const extra=Array.from({length:20},(_,i)=>({...dev,id:'fixture-'+i,device_code:'FIXTURE'+i}));await openDeviceList(extra);const card=deviceCard(dev.id);
+   await card.scrollIntoViewIfNeeded();const before=await page.evaluate(()=>scrollY);await touchDrag(card.locator('.swipe-front'),0,-150);
+   await page.waitForFunction(y=>scrollY>y,before,{timeout:3000});assert.equal(await card.evaluate(e=>e.classList.contains('open')),false);assert.equal(new URL(page.url()).hash,'#/devices');assert.deepEqual(writes.filter(x=>x.kind==='delete'),[]);
+   await openDeviceList();const front=deviceCard(dev.id).locator('.swipe-front');await front.scrollIntoViewIfNeeded();const b=await front.boundingBox();await page.touchscreen.tap(b.x+b.width*.5,b.y+b.height*.5);await page.waitForFunction(id=>location.hash==='#/d/'+id,dev.id);assert.deepEqual(writes.filter(x=>x.kind==='delete'),[]);
+ });
+ await scenario('device editor delete fallback is keyboard accessible',async()=>{
+   await openDeviceList();await page.goto('http://localhost:'+port+'/admin/?test='+ ++nonce+'#/d/'+dev.id);const fallback=page.locator('#del');await fallback.waitFor();await fallback.focus();assert.equal(await fallback.evaluate(e=>document.activeElement===e),true);await page.keyboard.press('Enter');await page.locator('#del-form').waitFor();assert.equal(await page.locator('.del-code').textContent(),dev.device_code);await page.locator('#del-form [data-close]').click();await page.locator('#del-form').waitFor({state:'detached'});assert.deepEqual(writes.filter(x=>x.kind==='delete'),[]);
  });
  await scenario('no external requests and page errors',async()=>{assert.deepEqual(blocked,[]);assert.deepEqual(errors,[]);});
 }finally{await browser.close();try{process.kill(-server.pid)}catch{}}

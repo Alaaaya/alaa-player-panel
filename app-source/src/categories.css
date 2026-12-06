@@ -66,3 +66,12 @@
  .category-summary{padding-bottom:4px;min-height:22px}
 }
 @media(max-height:700px){.category-help{display:none}}
+
+/* robust mobile budget: never collapse the order/groups block; dialog scrolls if headers are tall */
+.category-dialog{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain}
+.category-dialog>.category-order{flex:0 0 auto;min-height:min(160px,25dvh);max-height:clamp(120px,25dvh,240px);overflow:auto}
+.category-dialog>.category-panel{flex:1 0 120px;min-height:120px}
+.category-order-switch{flex:none;overflow:visible}
+.category-order-switch>span{min-width:0;overflow-wrap:anywhere}
+.category-playlists select{max-width:100%;width:100%;text-overflow:ellipsis}
+.category-header>div{min-width:0}.category-device bdi{overflow-wrap:anywhere;max-width:100%}

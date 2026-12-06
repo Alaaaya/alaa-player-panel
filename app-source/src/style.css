@@ -164,7 +164,7 @@ form[data-type=m3u] .t-xtream,form[data-type=xtream] .t-m3u{display:none}
 @media(max-width:700px){.login:has(#public-request){padding-top:84px;align-items:start}}
 
 .swipe-wrap{position:relative;overflow:hidden;border-radius:var(--r,16px)}
-.swipe-front{position:relative;z-index:1;touch-action:pan-y;-webkit-user-drag:none;user-select:none;-webkit-user-select:none;transform:translateX(var(--sx,0px));transition:transform .22s cubic-bezier(.2,.9,.3,1)}
+.swipe-front{position:relative;z-index:1;touch-action:pan-y pinch-zoom;-webkit-user-drag:none;user-select:none;-webkit-user-select:none;transform:translateX(var(--sx,0px));transition:transform .22s cubic-bezier(.2,.9,.3,1)}
 .swipe-wrap.dragging .swipe-front{transition:none}
 .swipe-del{position:absolute;z-index:0;inset-block:0;right:0;width:96px;background:#d92d2d;color:#fff;font-weight:700;font-size:16px;visibility:hidden;touch-action:manipulation}
 .swipe-wrap.open .swipe-del,.swipe-wrap.dragging .swipe-del{visibility:visible}
