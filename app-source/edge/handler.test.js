@@ -44,3 +44,11 @@ test('configured function route does not admit default or suffix routes',async()
   assert.equal((await h(r)).status,path==='/custom-categories'||path==='/functions/v1/custom-categories'?401:404);
  }
 });
+test('category order snapshot reaches admin through existing secured gateway without exposing credentials',async()=>{
+ const f=factory(),client=f.clientFactory(),original=client.rpc;
+ const order={live:{enabled:true,mode:'groups',prefixes:['AR','DE'],ids:[],version:3},vod:null,series:null};
+ client.rpc=async(name,args)=>name==='admin_get_category_snapshot'?{data:{provider_generation:'epoch',hidden_category_ids:{live:['007'],vod:[],series:[]},category_versions:{live:{'007':1},vod:{},series:{}},category_order:order}}:original(name,args);
+ const h=createCategoryHandler({signatureGate:async()=>true,origin:'https://panel.example',gatewayToken:'private-server-token',clientFactory:()=>client,fetchCategories:async()=>[{id:'007',name:'AR | News'}]});
+ const r=await h(req());assert.equal(r.status,200);const body=await r.json();assert.deepEqual(body.category_order,order);assert.deepEqual(body.hidden_category_ids.live,['007']);assert.equal(body.provider_generation,'epoch');
+ assert.equal(JSON.stringify(body).includes('secret-password'),false);
+});
