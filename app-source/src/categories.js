@@ -1,4 +1,4 @@
-import {createCategoryModel, sortCategories} from './category-model.js';
+import {createCategoryModel} from './category-model.js';
 import {getLang} from './i18n.js';
 import {resolveCategoryEndpoint} from './category-endpoint.js';
 import {detectGroups,effectiveOrder,toggleChosen,move,payload,normalizeOrder,prefixOf} from './category-groups.js';
