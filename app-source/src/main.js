@@ -340,7 +340,7 @@ function addDeviceDialog() {
       <label>${t('customer')} <span class="muted sm">(اختياري)</span><input name="customer" autocomplete="off"></label>
       <details class="easy-advanced"><summary>متقدم</summary>
       <label>${t('expiry')}<input name="expires_at" type="date"></label>
-      <label class="switch"><input type="checkbox" name="active" checked><span></span>${t('activeToggle')}</label>
+      <label class="switch"><input type="checkbox" name="active"><span></span>${t('activeToggle')}</label>
       </details><div class="row end"><button type="button" class="btn ghost" data-close>${t('cancel')}</button><button class="btn primary">${t('save')}</button></div>
     </form>`, (w, close) => {
     $('#af', w).onsubmit = async (e) => {
@@ -470,7 +470,14 @@ async function renderDevice(id) {
   const easyRoot=$('#easy-server-root');
   if(!plErr) mountEasyServer({root:easyRoot,sb,d,playlists:pls||[],esc,t,toast});
   else easyRoot.innerHTML='<p class="err">ما قدرنا نحمّل السيرفرات. حدّث الصفحة للمحاولة.</p>';
+  const markDeviceActive = () => {
+    d.active=true;
+    const currentBadge=app.querySelector('.hero-meta .badge');
+    if(currentBadge)currentBadge.outerHTML=badge(status(d));
+    $('[name=active]').checked=true;
+  };
   easyRoot.addEventListener('subscription-saved',e=>{
+    markDeviceActive();
     const existing=(pls||[]).find(p=>p.id===e.detail.id);
     if(existing) Object.assign(existing,e.detail);else pls?.push(e.detail);
     // Refresh the advanced list only when opened, never discard unsaved server fields.
@@ -491,7 +498,7 @@ async function renderDevice(id) {
     const b=e.currentTarget;b.disabled=true;
     try {const {data,error}=await sb.from('devices').update({active:true}).eq('id',id).select('id');
       if(error||!data?.length)throw Error();
-      b.textContent='الجهاز مفعّل';toast(t('saved'));$('[name=active]').checked=true;
+      b.textContent='الجهاز مفعّل';toast(t('saved'));markDeviceActive();
     }catch{b.disabled=false;toast('ما تم التفعيل. جرّب مرة ثانية.',true);}
   };
 
