@@ -30,3 +30,10 @@ test('prefix and ID limits reject oversized settings and preserve version needed
  assert.deepEqual(normalizeOrder({enabled:true,mode:'groups',prefixes:[...prefixes,'A128'],ids:[],version:42}),{enabled:false,mode:'server',prefixes:[],ids:[],version:42});
  assert.equal(normalizeOrder({enabled:true,mode:'manual',prefixes:[],ids:['0'.repeat(65)]}).enabled,false);
 });
+
+test('provider pipe prefixes include digits without whitespace and keep boundaries',()=>{
+ const rows=[{id:'1',name:'4K|SPORT'},{id:'2',name:'8K|SPORT ON AIR ⁸ᴷ'},{id:'3',name:'UK|PRIME ᴿᴬᵂ'},{id:'4',name:'AL|News'},{id:'5',name:'AR|News'},{id:'6',name:'DE|Sport'},{id:'7',name:'ART|Films'}];
+ assert.deepEqual(rows.map(r=>prefixOf(r.name)),['4K','8K','UK','AL','AR','DE','ART']);
+ assert.deepEqual(detectGroups(rows).map(g=>g.prefix),['4K','8K','UK','AL','AR','DE','ART']);
+ assert.deepEqual(orderByPrefixes(rows,['AR','DE']).map(r=>r.id),['5','6','1','2','3','4','7']);
+});
