@@ -163,8 +163,16 @@ try{
      const row=page.locator('.category-row').first();await row.scrollIntoViewIfNeeded();
      assert.equal(await row.locator('.category-move').isVisible(),true);
      await page.screenshot({path:dir+'/declutter-manual-390.png'});
+     const last=page.locator('.category-row').last();
+     await last.scrollIntoViewIfNeeded();
+     const lastFits=await last.evaluate(e=>{const p=e.closest('.category-panel').getBoundingClientRect(),r=e.getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1&&[...e.querySelectorAll('button')].filter(b=>!b.closest('[hidden]')).every(b=>{const q=b.getBoundingClientRect();return q.top>=p.top-1&&q.bottom<=p.bottom+1});});
+     assert.equal(lastFits,true,'Last ordering row and both arrow buttons fully reachable');
+     await page.screenshot({path:dir+'/declutter-order-last-row-390.png'});
      await page.locator('.category-order-back').click();
      assert.equal(await page.locator('.category-panel').evaluate(e=>e.scrollTop),before);
+     await last.scrollIntoViewIfNeeded();
+     assert.equal(await last.evaluate(e=>{const p=e.closest('.category-panel').getBoundingClientRect(),r=e.querySelector('.category-eye').getBoundingClientRect();return r.top>=p.top-1&&r.bottom<=p.bottom+1}),true,'Last default eye fully reachable');
+     await page.screenshot({path:dir+'/declutter-default-last-row-390.png'});
      assert.equal(writes.length,0);
    }finally{groupsOverride=null;playlists.splice(0,playlists.length,...savedPlaylists);}
  });
